@@ -30,6 +30,7 @@ Ova ista pomoć prikazuje se u aplikaciji (gumb **?** u gornjoj traci ili F1). S
 | **AI** | | |
 | [Set up AI (the short way)](../remote-manager/help/en/ai-setup.md) | [Postavi AI (kratki put)](../remote-manager/help/hr/ai-setup.md) | One page that turns AI on, adds an AI service (Claude, ChatGPT, Gemini, local models…) and connects AI apps. |
 | [AI assistant on servers](../remote-manager/help/en/ai-assistant.md) | [AI asistent na serverima](../remote-manager/help/hr/ai-assistant.md) | Ask about a server in plain language; the assistant reads through WRM's tools and asks before every change. |
+| [AI and MCP on Windows servers (WinRM)](../remote-manager/help/en/ai-windows.md) | [AI i MCP na Windows serverima (WinRM)](../remote-manager/help/hr/ai-windows.md) | Let the AI assistant and your AI connections work on Windows servers through PowerShell remoting, using your existing RDP connections. |
 | [AI apps over MCP](../remote-manager/help/en/ai-connections.md) | [AI aplikacije preko MCP-a](../remote-manager/help/hr/ai-connections.md) | Let Claude, ChatGPT, Claude Code, Codex, Cursor and other MCP apps work on your servers through WRM, with your approval. |
 | [Using Help and the help AI](../remote-manager/help/en/help-and-ai-help.md) | [Korištenje Pomoći i AI pomoći](../remote-manager/help/hr/help-and-ai-help.md) | Search the help, pick any part of the screen to ask about it, and let the help AI explain or do it for you. |
 | **Personalise** | | |

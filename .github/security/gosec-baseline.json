@@ -1,6 +1,8 @@
 {
  "note": "Reviewed gosec findings (rule, file, flagged line). See tools/gosec-baseline.js and SECURITY.md.",
  "findings": [
+  "G704 winrm.go req, err := http.NewRequest(\"POST\", c.t.url(), bytes.NewReader(body))",
+  "G709 winrm.go dec := xml.NewDecoder(bytes.NewReader(data))",
   "G101 credentials.go const credentialCols = `id,owner_id,name,username,password,key_id,description,hosts,shared_all,rotate_days,rotated_at,pending_password,rotation_status,created_at,updated_at`",
   "G101 credentials.go const pwLower, pwUpper, pwDigits, pwSymbols = \"abcdefghijkmnopqrstuvwxyz\", \"ABCDEFGHJKLMNPQRSTUVWXYZ\", \"23456789\", \"-_.,:+=!@%^*\"",
   "G101 git_core.go var defaultBackupWords = \"bkp,backup,bak,old,orig,prev,copy,kopija,stari,recyclebin,trash,snapshot\"",

@@ -188,6 +188,8 @@ var desktopOptionSpec = map[string]map[string][]string{
 			"no-no-qwerty", "fi-fi-qwerty", "hu-hu-qwertz", "ja-jp-qwerty", "tr-tr-qwerty", "failsafe"},
 		"audio": {"true", "false"}, "clipboard": {"true", "false"}, "wallpaper": {"true", "false"}, "initial_program": nil,
 		"gateway_host": nil, "gateway_port": nil, "gateway_user": nil, "gateway_domain": nil,
+		// PowerShell remoting for the AI assistant and MCP (ai_winrm.go)
+		"winrm": {"off", "http", "https"}, "winrm_port": nil, "winrm_verify": {"true", "false"},
 	},
 	"VNC": {
 		"color_depth": {"8", "16", "24", "32"}, "read_only": {"true", "false"}, "clipboard": {"true", "false"},
@@ -221,7 +223,7 @@ func normalizeDesktopOptions(protocol string, in map[string]string) (map[string]
 				return nil, fmt.Errorf("invalid value for %s", k)
 			}
 		}
-		if k == "gateway_port" {
+		if k == "gateway_port" || k == "winrm_port" {
 			if p, err := strconv.Atoi(v); err != nil || p < 1 || p > 65535 {
 				return nil, fmt.Errorf("invalid gateway port")
 			}

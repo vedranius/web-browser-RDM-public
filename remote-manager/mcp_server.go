@@ -440,12 +440,12 @@ func mcpInitialize(w http.ResponseWriter, r *http.Request, g *mcpGrant, m rpcMsg
 	}))
 }
 
-const mcpServerDescription = "WRM PRO (\"wrm\") is the user's self-hosted Remote Manager: it opens SSH sessions to the servers the user chose, and checks, asks for approval for and records every action."
+const mcpServerDescription = "WRM PRO (\"wrm\") is the user's self-hosted Remote Manager: it opens SSH sessions (and PowerShell remoting to Windows servers) to the servers the user chose, and checks, asks for approval for and records every action."
 
 // mcpInstructions tells an MCP client what "wrm" is and how to use it; the same text is
 // offered in the settings wizard as ready-made agent instructions.
 const mcpInstructions = "\"wrm\" (WRM PRO) is this MCP server: the user's self-hosted Remote Manager. When the user mentions wrm, they mean this connection, not a file or a project: " +
-	"use its tools to work on their servers. It gives you controlled SSH access to the servers the user chose. The /wrm prompt introduces WRM; /wrm server lists authorized targets. Use select_server to offer an authorized picker when the client supports elicitation, otherwise list_connections. Use inventory_files for recursive .ini/.py inventories and literal searches. Start with list_connections, then open_session for one server, " +
+	"use its tools to work on their servers. It gives you controlled SSH access to the servers the user chose, and PowerShell remoting (WinRM) to the Windows servers among them: on those (list_connections says system Windows) use win_system_info, win_event_log, win_services, win_disks, win_processes, win_network, win_files, win_security_check and run_powershell instead of the SSH tools. The /wrm prompt introduces WRM; /wrm server lists authorized targets. Use select_server to offer an authorized picker when the client supports elicitation, otherwise list_connections. Use inventory_files for recursive .ini/.py inventories and literal searches. Start with list_connections, then open_session for one server, " +
 	"and use the returned session_id with the other tools. WRM checks every call against the user's permission mode and scopes; changes may wait " +
 	"for the user's approval in WRM. If a tool is missing or a call is denied, the cause is the mode or the scopes of this connection (the answer names it): " +
 	"tell the user which scope or mode to change in WRM (Settings → AI connections) instead of retrying. " +
@@ -897,6 +897,9 @@ func mcpListConnections(g *mcpGrant) map[string]interface{} {
 		}
 		mode, why := mcpModeFor(g, id)
 		e := map[string]interface{}{"id": id, "name": name, "host": hostOnly(host), "tags": parseTags(tags), "mode": mode}
+		if strings.EqualFold(proto, "RDP") {
+			e["system"] = "Windows (PowerShell remoting): use the win_* tools and run_powershell"
+		}
 		if why != "" {
 			e["unavailable"] = why
 		}

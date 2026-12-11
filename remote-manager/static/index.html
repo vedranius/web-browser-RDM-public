@@ -6837,6 +6837,16 @@ Object.assign(LANGS.en, { auth_setup_code: 'Setup code', auth_setup_code_hint: '
 Object.assign(LANGS.hr, { auth_setup_code: 'Kod za postavljanje', auth_setup_code_hint: 'WRM ga je pri pokretanju ispisao u konzolu/log i zapisao u first-admin-setup-code.txt pokraj svoje baze. Nije potreban kad WRM otvarate na samom poslužitelju (localhost).' });
 Object.assign(LANGS.en, { clip_search: 'Filter…', clip_clear_t: 'Clear the list (pinned entries stay; click again to clear them too)', clip_now: 'just now', clip_min_ago: '{n} min ago', clip_h_ago: '{n} h ago', clip_lines: '{n} lines', clip_lines_few: '{n} lines', clip_click_help: 'Click: copy · Paste: type into the focused terminal · 📌 pin · ⚡ save as snippet', clip_paste_t: 'Type into the focused (or last used) terminal', clip_pin: 'Pin (stays on top and is not pushed out)', clip_unpin: 'Unpin', clip_to_snippet: 'Save as snippet (kept on the server)', clip_snip_group: 'From clipboard', clip_no_terminal: 'No open terminal: copied to the system clipboard instead.', clip_multi_confirm: 'Paste {n} lines into {name}? This shell does not support bracketed paste, so every line runs as it arrives.', snip_recent: 'Recently used', snip_recent_t: 'The last snippets you ran or inserted (remembered in this browser)', clip_kept_hint: 'Text you select in a terminal lands here. It stays only in this browser, for your account, and is erased after an hour without use. Use ⚡ to keep a command as a snippet.' });
 Object.assign(LANGS.hr, { clip_search: 'Filtriraj…', clip_clear_t: 'Očisti popis (prikvačeni ostaju; ponovni klik briše i njih)', clip_now: 'upravo', clip_min_ago: 'prije {n} min', clip_h_ago: 'prije {n} h', clip_lines: '{n} redaka', clip_lines_few: '{n} retka', clip_click_help: 'Klik: kopiraj · Zalijepi: upiši u aktivni terminal · 📌 prikvači · ⚡ spremi kao snippet', clip_paste_t: 'Upiši u aktivni (ili zadnji korišteni) terminal', clip_pin: 'Prikvači (ostaje na vrhu i ne ispada s popisa)', clip_unpin: 'Otkvači', clip_to_snippet: 'Spremi kao snippet (čuva se na poslužitelju)', clip_snip_group: 'Iz međuspremnika', clip_no_terminal: 'Nema otvorenog terminala: kopirano u sistemski međuspremnik.', clip_multi_confirm: 'Zalijepiti {n} redaka u {name}? Ova ljuska ne podržava bracketed paste pa se svaki redak izvrši čim stigne.', snip_recent: 'Nedavno korišteni', snip_recent_t: 'Zadnji snippeti koje ste pokrenuli ili upisali (pamti ovaj preglednik)', clip_kept_hint: 'Ovdje dolazi tekst koji označite u terminalu. Ostaje samo u ovom pregledniku, za vaš račun, i briše se nakon sat vremena bez korištenja. Gumbom ⚡ naredbu trajno spremate kao snippet.' });
+Object.assign(LANGS.en, {
+  desk_winrm: 'PowerShell remoting for AI (WinRM)', desk_winrm_off: 'Off', desk_winrm_http: 'HTTP 5985 (NTLM, encrypted)', desk_winrm_https: 'HTTPS 5986 (TLS)',
+  mcp_conn_windows: 'Windows, PowerShell remoting', desk_winrm_port: 'WinRM port (empty = 5985 / 5986)', desk_winrm_verify: 'WinRM HTTPS: verify the certificate',
+  desk_winrm_help: 'With PowerShell remoting on, the AI assistant (AI button on this window) and your AI connections (MCP) can work on this Windows server: Event Log, services, disks, processes, network, log folders such as C:\\IR, a security and patch review, and PowerShell. They log in with this connection\'s user, password and domain. Read-only tools run directly; anything that changes the server is shown to you first and runs only after your approval. The server needs WinRM enabled (Enable-PSRemoting) and the account must be an administrator or in Remote Management Users.',
+});
+Object.assign(LANGS.hr, {
+  desk_winrm: 'PowerShell remoting za AI (WinRM)', desk_winrm_off: 'Isključeno', desk_winrm_http: 'HTTP 5985 (NTLM, šifrirano)', desk_winrm_https: 'HTTPS 5986 (TLS)',
+  mcp_conn_windows: 'Windows, PowerShell remoting', desk_winrm_port: 'WinRM port (prazno = 5985 / 5986)', desk_winrm_verify: 'WinRM HTTPS: provjeri certifikat',
+  desk_winrm_help: 'Kad je PowerShell remoting uključen, AI asistent (gumb AI na ovom prozoru) i tvoje AI veze (MCP) mogu raditi na ovom Windows serveru: Event Log, servisi, diskovi, procesi, mreža, mape s logovima poput C:\\IR, sigurnosna provjera i zakrpe te PowerShell. Prijavljuju se korisnikom, lozinkom i domenom ove veze. Alati koji samo čitaju rade odmah; sve što mijenja server najprije ti se prikaže i izvršava se tek nakon tvog odobrenja. Na serveru mora biti uključen WinRM (Enable-PSRemoting), a račun mora biti administrator ili u grupi Remote Management Users.',
+});
 function t(k) { return (LANGS[currentLang] && LANGS[currentLang][k]) || (LANGS.en && LANGS.en[k]) || k; }
 function applyLang() {
   document.documentElement.lang = currentLang === 'hr' ? 'hr' : 'en';
@@ -11888,9 +11898,12 @@ function loadAI() {
 }
 function aiEligible(wo, mode) {
   const c = winConn(wo);
+  // RDP connections with PowerShell remoting (WinRM) switched on: the AI works on the Windows server
+  if (c && String(c.protocol || '').toUpperCase() === 'RDP') return !!(currentUser && mode === 'desk' && !wo.shareToken && aiWinRM(c));
   return !!(currentUser && c && ['SSH','SFTP'].includes(String(c.protocol || 'SSH').toUpperCase()) && !wo.console &&
     (mode === 'ssh' || mode === 'sftp') && winCan(wo, 'terminal') && winCan(wo, 'files_write'));
 }
+function aiWinRM(c) { const m = c && c.options && c.options.winrm; return m === 'http' || m === 'https'; }
 function aiAvailable(wo, mode) { return !!(currentUser && currentUser.policy && currentUser.policy.ai && aiEligible(wo, mode)); }
 function refreshAIButtons() {
   winObjects.forEach(wo => {
@@ -13092,6 +13105,8 @@ const DESK_OPTION_FIELDS = {
     ['clipboard', 'check', 'desk_clipboard', true], ['wallpaper', 'check', 'desk_wallpaper', false],
     ['gateway_host', 'text', 'desk_gw_host', 'rdgw.example.com'], ['gateway_port', 'text', 'desk_gw_port', '443'],
     ['gateway_user', 'text', 'desk_gw_user', ''], ['gateway_domain', 'text', 'desk_gw_domain', ''],
+    ['winrm', 'select', 'desk_winrm', [['', 'desk_winrm_off'], ['http', 'desk_winrm_http'], ['https', 'desk_winrm_https']]], ['winrm_port', 'text', 'desk_winrm_port', '5985 / 5986'],
+    ['winrm_verify', 'check', 'desk_winrm_verify', false],
   ],
   VNC: [
     ['color_depth', 'select', 'desk_colors', [['', 'desk_auto'], ['8', '256'], ['16', 'High color (16 bit)'], ['24', 'True color (24 bit)'], ['32', 'True color (32 bit)']]],
@@ -13119,7 +13134,7 @@ function renderDeskOptions(proto, values) {
     const on = v[k] === undefined ? def : v[k] === 'true';
     return `<label><input type="checkbox" data-o="${k}" data-def="${def}" ${on ? 'checked' : ''}> ${esc(lbl(label))}</label>`;
   }).join('');
-  box.innerHTML = `<div class="desk-grid">${inputs}</div><div class="desk-checks">${checks}</div>` + (proto === 'RDP' ? `<div class="muted-text">${esc(t('desk_gw_help'))}</div>` : '');
+  box.innerHTML = `<div class="desk-grid">${inputs}</div><div class="desk-checks">${checks}</div>` + (proto === 'RDP' ? `<div class="muted-text">${esc(t('desk_gw_help'))}</div><div class="muted-text">✦ ${esc(t('desk_winrm_help'))}</div>` : '');
 }
 
 function readDeskOptions() {

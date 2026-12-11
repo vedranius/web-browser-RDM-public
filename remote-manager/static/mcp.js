@@ -389,7 +389,7 @@ Object.assign(LANGS.hr, {
     pre = pre || {};
     const scopes = pre.scopes && pre.scopes.length ? pre.scopes : c.scopes.filter(s => s === 'read_logs' || s === 'run_readonly');
     const conns = c.connections.map(x => `<label class="mcp-check" data-name="${esc((x.name + ' ' + x.host).toLowerCase())}"><input type="checkbox" class="${prefix}-conn" value="${x.id}">
-      <span>${esc(x.name)} <span class="sub">${esc(x.host)}${x.modes && x.modes.length ? '' : ' · ' + esc(t('mcp_off'))}</span></span></label>`).join('');
+      <span>${x.windows ? '🪟 ' : ''}${esc(x.name)} <span class="sub">${esc(x.host)}${x.windows ? ' · ' + esc(t('mcp_conn_windows')) : ''}${x.modes && x.modes.length ? '' : ' · ' + esc(t('mcp_off'))}</span></span></label>`).join('');
     return `<div class="mcp-form">
       ${pre.noName ? '' : `<div class="field"><label>${esc(t('mcp_name'))}</label><input type="text" id="${prefix}-name" maxlength="100" placeholder="${esc(t('mcp_name_ph'))}"></div>`}
       <div class="field"><label>${esc(t('mcp_conns'))}</label>${c.connections.length > 1 ? `<button type="button" class="btn-sec btn-sm" style="margin:4px 0;" onclick="wrmMCP.selectAll('${prefix}')">${esc(t('mcp_select_all'))}</button>` : ''}${c.connections.length > 8 ? `<input type="text" id="${prefix}-filter" placeholder="${esc(t('mcp_conns_filter'))}" style="margin-bottom:4px;" oninput="wrmMCP.filter('${prefix}')">` : ''}
@@ -567,7 +567,7 @@ Object.assign(LANGS.hr, {
       const can = cfg.modes.includes('ask');
       body = `<div class="field"><label>${esc(t('mcp_conns'))}</label>${cfg.connections.length > 1 ? `<button type="button" class="btn-sec btn-sm" style="margin:4px 0;" onclick="wrmMCP.selectAll('mcpw')">${esc(t('mcp_select_all'))}</button>` : ''}${cfg.connections.length > 8 ? `<input type="text" id="mcpw-filter" placeholder="${esc(t('mcp_conns_filter'))}" style="margin-bottom:4px;" oninput="wrmMCP.filter('mcpw')">` : ''}
         <div class="mcp-conns" id="mcpw-conns">${cfg.connections.map(x => `<label class="mcp-check" data-name="${esc((x.name + ' ' + x.host).toLowerCase())}"><input type="checkbox" class="mcpw-conn" value="${x.id}" ${W.conn_ids.includes(x.id) ? 'checked' : ''}>
-          <span>${esc(x.name)} <span class="sub">${esc(x.host)}</span></span></label>`).join('') || `<div class="sub">${esc(t('none'))}</div>`}</div></div>
+          <span>${x.windows ? '🪟 ' : ''}${esc(x.name)} <span class="sub">${esc(x.host)}${x.windows ? ' · ' + esc(t('mcp_conn_windows')) : ''}</span></span></label>`).join('') || `<div class="sub">${esc(t('none'))}</div>`}</div></div>
         <div class="field"><label>${esc(t('mcpw_access'))}</label>
           <label class="mcp-check"><input type="radio" name="mcpw-preset" value="read" onchange="wrmMCP.wizPreset(this.value)" ${W.preset === 'read' ? 'checked' : ''}><span>${esc(t('mcpw_p_read'))} <span class="sub">${esc(t('mcpw_p_read_d'))}</span></span></label>
           ${cfg.modes.includes('auto') ? `<label class="mcp-check"><input type="radio" name="mcpw-preset" value="auto" onchange="wrmMCP.wizPreset(this.value)" ${W.preset === 'auto' ? 'checked' : ''}><span>${esc(t('mcp_mode_auto'))} <span class="sub">${esc(t('mcp_mode_auto_d'))}</span></span></label>` : ''}
