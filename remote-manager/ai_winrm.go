@@ -322,7 +322,7 @@ Get-NetTCPConnection -State Listen | Sort-Object LocalPort | Select-Object Local
 		script := "$p = " + psQuote(p) + "\nif (-not (Test-Path -LiteralPath $p)) { throw ('No such file or folder: ' + $p) }\n$i = Get-Item -LiteralPath $p -Force\n'WRM-REAL ' + $i.FullName\n" +
 			"if ($i.PSIsContainer) {\n"
 		if g == "" {
-			script += "  Get-ChildItem -LiteralPath $p -Force" + rec + " -Include " + inc + " -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First " + strconv.Itoa(limit) +
+			script += "  $inc = " + inc + "\n  Get-ChildItem -LiteralPath $p -Force" + rec + " -ErrorAction SilentlyContinue | Where-Object { $n = $_.Name; @($inc | Where-Object { $n -like $_ }).Count -gt 0 } | Sort-Object LastWriteTime -Descending | Select-Object -First " + strconv.Itoa(limit) +
 				" | Format-Table Mode, LastWriteTime, @{n='Size KB';e={if (-not $_.PSIsContainer) {[math]::Round($_.Length/1KB,1)}}}, FullName -AutoSize\n"
 		} else {
 			script += "  Get-ChildItem -LiteralPath $p -Force -Recurse -File -Include " + incSearch + " -ErrorAction SilentlyContinue | Where-Object { $_.Length -lt 200MB } | Select-String -SimpleMatch -Pattern " + psQuote(g) +
