@@ -7,6 +7,7 @@ In general: replace the executable, AppImage or container image and keep the dat
 - No database changes. RDP connection options gain `winrm` (`off`, `http`, `https`), `winrm_port` and `winrm_verify`; an older binary ignores them.
 - New setting `ai_windows` (default on, `WRM_AI_WINDOWS`): AI and MCP on RDP connections with PowerShell remoting. Nothing changes until a user switches WinRM on for a connection.
 - AI connections (MCP) may now include RDP connections with WinRM; `list_connections` marks them as Windows, and the MCP tool list gains the `win_*` tools and `run_powershell` (scopes `read_logs`, `run_readonly`, `run_with_approval` as for SSH).
+- Built with Go 1.27.5 and updated `pkg/sftp` and `x/crypto` (security fixes); nothing to change.
 - WinRM needs the server's listener (5985 or 5986) reachable from WRM or from the connection's jump host; a saved proxy is not used for WinRM.
 
 ## Upgrading from v14.14.0

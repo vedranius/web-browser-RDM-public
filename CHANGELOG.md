@@ -7,6 +7,9 @@
 - Setting `ai_windows` (default on, `WRM_AI_WINDOWS`): administrators can switch the feature off. AI connections list Windows servers with 🪟.
 - Help article *AI and MCP on Windows servers* (en, hr); tests `ai_winrm_test.go` (classifier, policy, quoting, a fake WS-Management server, MCP approval round trip) and `tools/test-ai-windows.js`.
 
+### Security
+- Built with Go 1.27.5 (fixes in net/http, HTTP/2, mime/multipart and encoding/json), `github.com/pkg/sftp` v1.13.13 and `golang.org/x/crypto` v0.61.0, which govulncheck reported.
+
 ## [14.14.1] - 2026-11-14
 
 ### Added
