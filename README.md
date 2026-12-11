@@ -13,12 +13,16 @@
 
 Manage **SSH terminals, SFTP / FTP / FTPS files and RDP / VNC desktops**, Git service comparison and deployment, jump hosts, proxies, tunnels, BMC and serial consoles, keys and credentials, inventory imports, server-to-server transfers, notifications and collaboration with voice. AI tools can inspect logs and services, diagnose problems, run permitted commands and propose file changes with read-only, approval or limited automatic modes. WRM also provides sharing roles, 2FA, audit logs and session recordings. Run WRM as one self-hosted binary, a Docker container or a Linux AppImage.
 
-**Current version: v14.14.1** · [Download](https://github.com/vedranius/web-browser-RDM-public/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Wiki](https://github.com/vedranius/web-browser-RDM-public/wiki) · [Security](SECURITY.md) · [Architecture](ARCHITECTURE.md)
+**Current version: v14.15.0** · [Download](https://github.com/vedranius/web-browser-RDM-public/releases/latest) · [Release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Wiki](https://github.com/vedranius/web-browser-RDM-public/wiki) · [Security](SECURITY.md) · [Architecture](ARCHITECTURE.md)
 
 <p align="center">
   <a href="docs/video/wrm-pro-overview.mp4"><img src="docs/video/wrm-pro-overview.jpg" alt="WRM PRO overview video (1:45): terminals, files, monitoring, logs, chains, security, keys and themes" width="720"></a>
   <br><sub>▶ <a href="docs/video/wrm-pro-overview.mp4">Watch the 1:45 overview</a>, recorded in a simulated demo installation with invented servers and data. Music is original and generated for this video.</sub>
 </p>
+
+## What's new in v14.15.0
+
+**The AI assistant and MCP on Windows servers.** Switch on *PowerShell remoting for AI (WinRM)* on an RDP connection you already have, and the AI button on its window (and your AI connections) can read the Event Log, services, disks, processes, the network and log folders such as `C:\IR`, run a **security and patch review** with a search for missing updates, and run PowerShell. WRM logs in with the RDP connection's user over WinRM (HTTP 5985 with NTLM-encrypted messages, or HTTPS 5986). Reading runs directly; every change shows you the exact script and waits for your approval, exactly as on SSH. See [AI and MCP on Windows servers](remote-manager/help/en/ai-windows.md).
 
 ## What's new in v14.14.1
 
@@ -35,10 +39,6 @@ Manage **SSH terminals, SFTP / FTP / FTPS files and RDP / VNC desktops**, Git se
 ## What's new in v14.12.0
 
 **Pick the branch or tag for a Git upgrade from a list, and talk to serial and USB devices from the browser.** *Upgrade…* in the Git workspace now lists the branches and tags (newest first) of the service's project, with *Enter a custom ref…* for anything else. *Tools → Serial / USB devices…* opens a terminal to an Arduino, ESP32, STM32, Raspberry Pi Pico or USB-serial adapter plugged into your own computer, recognises the board by its USB ID, suggests port settings, keeps profiles per device and copies prompts for the AI assistant. It uses Web Serial (Chromium browsers, HTTPS or localhost); serial data stays in the browser.
-
-## What's new in v14.11.9
-
-**Remote desktops no longer hang on "Connecting…", and the pointer lands where the mouse is.** When the WebSocket to WRM failed, timed out or closed before the first picture, the window used to keep showing *Connecting…*; now it shows what went wrong with **↻ Reconnect**. A guacd that accepts the connection but never answers (Docker Desktop paused) is reported after 8 seconds, and a session whose target never shows a picture ends after 45 seconds with the address guacd tried. guacd's errors now name the target address, and RDP errors such as *Server refused connection* come with a hint about the address, firewall and Security mode. With a UI size other than 100 % (*Settings → Appearance → Size*) the remote pointer used to land centimetres away from the mouse; it is now exact and the picture stays sharp. **Copy and paste works both ways like in an RDP client**: copy on your computer and press Ctrl+V in the remote desktop, or copy there and paste locally. See [Troubleshooting](#troubleshooting).
 
 ## 📜 License: free for personal use and as a work tool in companies
 
@@ -203,21 +203,21 @@ A short, fair comparison with tools sysadmins often use for the same job. It is 
 
    **Linux / macOS / FreeBSD / OpenBSD**
    ```bash
-   chmod +x wrm-pro-v14.14.1-linux-amd64
-   ./wrm-pro-v14.14.1-linux-amd64
+   chmod +x wrm-pro-v14.15.0-linux-amd64
+   ./wrm-pro-v14.15.0-linux-amd64
    ```
    On macOS, if Gatekeeper blocks the file: `xattr -d com.apple.quarantine wrm-pro-*-darwin-*`.
 
    **Windows** (PowerShell), or just double-click the `.exe`:
    ```powershell
-   .\wrm-pro-v14.14.1-windows-amd64.exe
+   .\wrm-pro-v14.15.0-windows-amd64.exe
    ```
 
    **Linux AppImage (x86_64 / ARM64)**
    ```bash
-   chmod +x wrm-pro-v14.14.1-linux-amd64.AppImage
-   ./wrm-pro-v14.14.1-linux-amd64.AppImage
-   # On ARM64 use wrm-pro-v14.14.1-linux-arm64.AppImage instead.
+   chmod +x wrm-pro-v14.15.0-linux-amd64.AppImage
+   ./wrm-pro-v14.15.0-linux-amd64.AppImage
+   # On ARM64 use wrm-pro-v14.15.0-linux-arm64.AppImage instead.
    ```
    Open **http://localhost:8080**. The AppImage runs in a terminal and binds to localhost by default; use `PORT` or `LISTEN_ADDR` to change that. Stop it with Ctrl+C. If FUSE is unavailable, run with `--appimage-extract-and-run`.
 
@@ -226,8 +226,8 @@ A short, fair comparison with tools sysadmins often use for the same job. It is 
    **Android (Termux)**
    ```bash
    pkg install wget
-   wget https://github.com/vedranius/web-browser-RDM-public/releases/download/v14.14.1/wrm-pro-v14.14.1-android-arm64
-   chmod +x wrm-pro-v14.14.1-android-arm64 && ./wrm-pro-v14.14.1-android-arm64
+   wget https://github.com/vedranius/web-browser-RDM-public/releases/download/v14.15.0/wrm-pro-v14.15.0-android-arm64
+   chmod +x wrm-pro-v14.15.0-android-arm64 && ./wrm-pro-v14.15.0-android-arm64
    ```
 
    **Docker**
@@ -1220,7 +1220,7 @@ An AI assistant in a panel **next to the terminal** (also from the file manager)
 
 **Position and size (desktop):** the panel can be **docked** left, right, top or bottom with the ◧ ⬒ ⬓ ◨ buttons, shown as a **floating window** with ❐, **expanded** over the whole terminal window with ⛶ (or a double-click on the title bar; press again to restore) and **resized** by dragging its inner edge (the corner when floating). Drag the title bar to move it; a docked panel then starts floating. The terminal shrinks beside a docked panel and is refitted. Dock, size and floating position are remembered per user in the browser (`localStorage` key `wrm_ai_win_<user id>`). On compact windows (up to 760 px wide, e.g. phones) the panel keeps its full-window layout and these buttons are hidden.
 
-- **The model never gets a shell.** It can only call WRM's tools: `system_info`, `read_file` (size-limited), `list_directory`, `tail_log`, `find_logs`, `read_log`, `search_logs` (grep over every discovered log), `journal` (journalctl), `service_status`, `list_packages`, `processes`, `disk_usage`, `network_status`, `run_command`, `write_file` and `edit_file`. Every call goes through the **permission engine on the server**, which decides; WRM runs the result over its own SSH connection to that server (jump hosts, proxies and vault logins as for the terminal).
+- **The model never gets a shell.** It can only call WRM's tools: `system_info`, `read_file` (size-limited), `list_directory`, `tail_log`, `find_logs`, `read_log`, `search_logs` (grep over every discovered log), `journal` (journalctl), `service_status`, `list_packages`, `processes`, `disk_usage`, `network_status`, `run_command`, `write_file` and `edit_file`. Every call goes through the **permission engine on the server**, which decides; WRM runs the result over its own SSH connection to that server (jump hosts, proxies and vault logins as for the terminal). On **Windows servers** (RDP connections with *PowerShell remoting for AI* switched on) the tools are `win_system_info`, `win_event_log`, `win_services`, `win_disks`, `win_processes`, `win_network`, `win_files`, `win_security_check` and `run_powershell`, run over WinRM with the RDP connection's login under the same engine ([details](remote-manager/help/en/ai-windows.md)).
 - **Three modes per session** (the panel shows the current one; WRM's side of the policy decides):
 
 | Mode | What happens |
@@ -1337,8 +1337,8 @@ The wizard also offers an `AGENTS.md` / `CLAUDE.md` / `GEMINI.md` text that expl
 | Scope | Tools | What WRM does |
 |---|---|---|
 | `read_logs` | `system_info`, `read_file`, `list_directory`, `tail_log`, `journal`, `service_status`, `list_packages`, `processes`, `disk_usage`, `network_status` | Reads; sensitive files (password hashes, private keys, credentials) are refused |
-| `run_readonly` | `run_command` | Only commands the **read-only classifier** accepts |
-| `run_with_approval` | `run_command` | Also commands that change something: each waits for **your approval** (or the automatic-mode allow list) |
+| `run_readonly` | `run_command`, `run_powershell` | Only commands the **read-only classifier** accepts |
+| `run_with_approval` | `run_command`, `run_powershell` | Also commands that change something: each waits for **your approval** (or the automatic-mode allow list) |
 | `edit_file_with_approval` | `write_file`, `edit_file` | File changes as a **unified diff** that you approve |
 | `transfer` | `transfer_file` | Copies one file from one server of the AI connection to another over SFTP, after your approval; recorded in *File transfers* with size and SHA-256 |
 
@@ -2113,6 +2113,7 @@ Medium runtime settings (introduced in v12.4.3b):
 | `ai_show_thinking` | `1` | show the assistant's thinking (reasoning summaries) in the work log and keep it in the transcript |
 | `ai_auto_titles` | `1` | give each AI chat a short title after its first answer (one small extra request without tools) |
 | `ai_share_notes` | `1` | users may opt in to send their connection notes |
+| `ai_windows` | `1` | AI and AI connections (MCP) on RDP connections with PowerShell remoting (WinRM) switched on |
 | `ai_transcript_retention_days` | `90` | AI transcripts are deleted after this time (1–3650) |
 | `ai_approval_timeout_seconds` | `300` | an unanswered approval is denied (30–3600) |
 | `ai_mcp_later_approval` | `run` | MCP: an approval given in WRM after the AI app stopped waiting runs the call at once (`run`) or only lets the AI repeat it (`repeat`) |
@@ -2949,6 +2950,8 @@ remote-manager/
   ai_destructive.go  always-blocked destructive patterns
   ai_shell.go     shell command parser and glob matching for the AI checks
   ai_tools.go     the AI tools (fixed read scripts, run_command, file edits with diffs)
+  ai_winrm.go     AI on Windows servers: the win_* tools, run_powershell and its policy
+  winrm.go        WinRM client (WS-Management, NTLM with message encryption, HTTPS)
   ai_redact.go    redaction of secrets in AI output, transcripts and audit
   ai_llm.go       model calls: Anthropic Messages, OpenAI Chat Completions, Bedrock Converse; streaming, usage, cost
   ai_cloud.go     AWS SigV4, AWS event streams, Google service account tokens

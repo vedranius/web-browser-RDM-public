@@ -1,19 +1,27 @@
-## Web Remote Manager PRO v14.14.1 — A wiki with a screenshot of every feature
+## Web Remote Manager PRO v14.15.0 — The AI assistant and MCP on Windows servers
 
 ### Added
 
-- **[Wiki](https://github.com/vedranius/web-browser-RDM-public/wiki)** in English and Croatian: every help article as a page with a screenshot of the feature it explains, a home page per language, a keyword index, What's new, the comparison with other tools and the quick start. It is rebuilt automatically, screenshots included, whenever the help or the interface changes.
-
-### Fixed
-
-- *Open it* in Help for an administration tab sometimes showed *Overview* instead of the tab.
-- The audit log no longer shows a script error when you switch tabs while it loads.
+- **AI on Windows servers**: switch on *PowerShell remoting for AI (WinRM)* on an existing RDP connection and the AI assistant (AI button on the RDP window) and your AI connections (MCP) work on that Windows server, with the RDP connection's login. HTTP 5985 with NTLM and encrypted messages, or HTTPS 5986.
+- **What it can do there**: Event Log, services, disks, processes, network, log folders such as `C:\IR` (list, last lines, text search), a **security and patch review** (build, updates and missing updates, local administrators, firewall, open ports, SMBv1, TLS, RDP NLA, antivirus …) and PowerShell.
+- **Same approvals as on SSH**: reading runs directly; anything that changes the server shows you the exact script and runs only after you approve it; destructive scripts are refused.
 
 ### Upgrade
 
-Use WRM's update action or replace the executable/container with the matching [v14.14.1](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.14.1) asset. Preserve the database and encryption key. No database or setting changes; see [UPGRADING.md](docs/UPGRADING.md).
+Use WRM's update action or replace the executable/container with the matching [v14.15.0](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.15.0) download. No database changes.
 
 [Full changelog](CHANGELOG.md)
+
+## Included from v14.14.1 — A wiki with a screenshot of every feature
+
+#### Added
+
+- **[Wiki](https://github.com/vedranius/web-browser-RDM-public/wiki)** in English and Croatian: every help article as a page with a screenshot of the feature it explains, a home page per language, a keyword index, What's new, the comparison with other tools and the quick start. It is rebuilt automatically, screenshots included, whenever the help or the interface changes.
+
+#### Fixed
+
+- *Open it* in Help for an administration tab sometimes showed *Overview* instead of the tab.
+- The audit log no longer shows a script error when you switch tabs while it loads.
 
 ## Included from v14.14.0 — Built-in help in two languages, and AI that is easier to set up
 

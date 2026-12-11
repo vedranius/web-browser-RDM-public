@@ -1,3 +1,12 @@
+## [14.15.0] - 2026-12-11
+
+### Added
+- **AI and MCP on Windows servers through PowerShell remoting (WinRM)**: an RDP connection gets the option *PowerShell remoting for AI (WinRM)* (`winrm` = `http` | `https`, `winrm_port`, `winrm_verify`). The AI assistant (AI button on the RDP window) and AI connections (MCP) then reach the server with the RDP connection's host, user, password and domain. Built-in WinRM client (`winrm.go`): NTLM on one connection, every message sealed with the NTLM session key over HTTP (the multipart/encrypted format Windows requires while `AllowUnencrypted` is false), TLS 1.2+ with channel binding over HTTPS, jump hosts supported.
+- **Windows tools** (`ai_winrm.go`): `win_system_info`, `win_event_log` (log, level, hours, source, event id, text), `win_services` (also automatic services that are stopped), `win_disks`, `win_processes`, `win_network`, `win_files` (list folders such as `C:\IR`, last lines of a file, text search through a folder), `win_security_check` (build and patch level, pending restart, local administrators and accounts, password policy, firewall, ports, SMBv1 and signing, RDP NLA, SCHANNEL protocols, NTLM level, WDigest, antivirus; with `updates` a Windows Update search for missing updates) and `run_powershell`.
+- The same permission engine as on SSH: the fixed tools only read; `run_powershell` runs directly only for a plain pipeline of reading cmdlets, otherwise it asks (or follows the automatic-mode allow list, stage by stage) and is refused in read-only mode. Destructive scripts are refused (formatting or clearing disks, clearing event logs, deleting shadow copies or backups, `bcdedit`, deleting a drive root or the Windows folder, switching off PowerShell remoting); restart and shutdown follow `ai_allow_power`. Windows files that may hold secrets (registry hives, `ntds.dit`, setup answer files, key stores, `web.config`) need an approval and are redacted.
+- Setting `ai_windows` (default on, `WRM_AI_WINDOWS`): administrators can switch the feature off. AI connections list Windows servers with 🪟.
+- Help article *AI and MCP on Windows servers* (en, hr); tests `ai_winrm_test.go` (classifier, policy, quoting, a fake WS-Management server, MCP approval round trip) and `tools/test-ai-windows.js`.
+
 ## [14.14.1] - 2026-11-14
 
 ### Added

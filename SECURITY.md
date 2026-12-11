@@ -337,6 +337,13 @@ The built-in assistant (v12.0.0) lets a language model act on a server. WRM trea
 - **Kill switch.** A session can be stopped (the running request and command are cancelled) or ended by its user; administrators end one session, all sessions of a user, or all sessions, turn the assistant off per user, or turn on `ai_kill_switch`, which ends everything and blocks new sessions until it is turned off. Pending approvals of an ended session are cancelled.
 - **Recording.** Transcripts are redacted, kept for `ai_transcript_retention_days` and visible to the session's user and administrators; every session is also recorded like a terminal session.
 
+## AI on Windows servers through WinRM (v14.15.0)
+
+- Opt-in per RDP connection (`winrm` option) and globally (`ai_windows`). WRM uses the connection's stored login; the password is decrypted on the server only and never reaches the browser or the model.
+- Transport: over HTTP the NTLM handshake runs on one TCP connection and every WS-Management message is sealed and signed with the NTLM session key (RC4/HMAC-MD5, as Windows itself requires while `AllowUnencrypted` is false). Over HTTPS TLS 1.2+ protects the messages and the NTLM exchange carries the server certificate's channel binding; certificate verification is the user's choice (`winrm_verify`, off for self-signed listeners). NTLM over HTTP is weaker than Kerberos or a verified HTTPS listener; prefer HTTPS with a trusted certificate where possible.
+- The model gets no shell: fixed read tools whose arguments are validated and passed as single-quoted PowerShell strings, and `run_powershell`, which goes through the same permission engine as `run_command`. Its read-only classifier only accepts a pipeline of reading cmdlets with plain arguments (no variables, script blocks, sub-expressions, redirections, several statements, paths or remote `-ComputerName`); everything else asks. Destructive patterns are refused in every mode; edited approvals are classified again before they run.
+- Output from the server is untrusted data for the model, redacted as on SSH, and audited (`ai.tool_call`, `ai.tool_result`, `ai.approved`).
+
 ## OpenCode and helper models (v12.6.11)
 
 - **Helper models** get only the text the assistant passes to `delegate_task`, redacted with the same rules as tool output and limited to `ai_delegate_max_kb`. They have no tools. Models that may use prompts for training (OpenCode Zen's documented free models, and any model without published terms) are excluded unless `ai_delegate_training` allows them; the default lets each user opt in for themselves, and the choice is audited. Every delegation is audited with model and size.
