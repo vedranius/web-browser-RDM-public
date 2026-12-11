@@ -111,6 +111,7 @@ Object.assign(LANGS.en, {
   p_ai_models: 'Allowed models', p_ai_models_d: 'Comma-separated patterns (claude-*); empty = every model of the providers.', p_ai_models_ph: 'claude-*',
   p_ai_redact_output: 'Redact output', p_ai_redact_output_d: 'Replace secrets (passwords, tokens, private keys …) before output is sent to the provider. Transcripts and the audit are always redacted.',
   p_ai_share_notes: 'Allow sharing notes', p_ai_share_notes_d: 'Users may opt in to send their connection notes to the assistant.',
+  p_ai_windows: 'AI and MCP on Windows servers (WinRM)', p_ai_windows_d: 'RDP connections with PowerShell remoting switched on can be used by the assistant and by AI connections, with the same modes, approvals and audit as SSH.',
   p_ai_transcript_retention_days: 'Transcript retention (days)', p_ai_transcript_retention_days_d: 'AI transcripts are deleted after this time (recordings follow the recording retention).',
   p_ai_approval_timeout_seconds: 'Approval timeout (seconds)', p_ai_approval_timeout_seconds_d: 'An approval that is not answered in time is denied.',
   p_ai_auto_max_minutes: 'Automatic mode: max minutes', p_ai_auto_max_minutes_d: 'The longest time limit a user may choose.',
@@ -231,6 +232,7 @@ Object.assign(LANGS.hr, {
   p_ai_models: 'Dopušteni modeli', p_ai_models_d: 'Uzorci odvojeni zarezom (claude-*); prazno = svi modeli pružatelja.', p_ai_models_ph: 'claude-*',
   p_ai_redact_output: 'Rediguj izlaz', p_ai_redact_output_d: 'Zamijeni tajne (lozinke, tokene, privatne ključeve …) prije slanja izlaza pružatelju. Transkripti i audit uvijek su redigirani.',
   p_ai_share_notes: 'Dopusti dijeljenje bilješki', p_ai_share_notes_d: 'Korisnici mogu izabrati da asistentu pošalju bilješke veze.',
+  p_ai_windows: 'AI i MCP na Windows serverima (WinRM)', p_ai_windows_d: 'RDP veze s uključenim PowerShell remotingom mogu koristiti asistent i AI veze, s istim načinima rada, odobrenjima i revizijom kao SSH.',
   p_ai_transcript_retention_days: 'Čuvanje transkripata (dani)', p_ai_transcript_retention_days_d: 'AI transkripti brišu se nakon tog vremena (snimke prate čuvanje snimki).',
   p_ai_approval_timeout_seconds: 'Rok za odobrenje (sekunde)', p_ai_approval_timeout_seconds_d: 'Odobrenje na koje se ne odgovori na vrijeme se odbija.',
   p_ai_auto_max_minutes: 'Automatski način: najviše minuta', p_ai_auto_max_minutes_d: 'Najdulje vremensko ograničenje koje korisnik smije izabrati.',
@@ -1618,7 +1620,7 @@ Object.assign(LANGS.hr, {
 
   // ── admin tab ─────────────────────────────────────────
   const AI_POLICY_KEYS = ['ai_assistant', 'ai_kill_switch', 'ai_modes', 'ai_default_mode', 'ai_mode_rules', 'ai_personal_keys', 'ai_provider_kinds', 'ai_models', 'ai_ollama_manage',
-    'ai_redact_output', 'ai_show_thinking', 'ai_auto_titles', 'ai_share_notes', 'ai_allow_power', 'ai_sensitive_reads', 'ai_blocked_commands', 'ai_read_deny_paths', 'ai_approval_timeout_seconds', 'ai_auto_max_minutes',
+    'ai_redact_output', 'ai_show_thinking', 'ai_auto_titles', 'ai_share_notes', 'ai_windows', 'ai_allow_power', 'ai_sensitive_reads', 'ai_blocked_commands', 'ai_read_deny_paths', 'ai_approval_timeout_seconds', 'ai_auto_max_minutes',
     'ai_auto_max_actions', 'ai_auto_until_grant', 'ai_provider_header_seconds', 'ai_provider_request_seconds', 'ai_provider_stream_idle_seconds', 'ai_command_timeout_seconds', 'ai_output_max_kb', 'ai_max_steps', 'ai_idle_minutes', 'ai_transcript_retention_days', 'ai_keep_saved_sessions'];
 
   async function adminAI() {

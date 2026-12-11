@@ -122,6 +122,7 @@ type aiSession struct {
 	Scopes      []string
 
 	conn       Connection
+	win        bool // a Windows server reached through WinRM (ai_windows.go)
 	client     *ssh.Client
 	home       string
 	osInfo     string
@@ -244,8 +245,12 @@ func aiStart(p aiStartParams) (*aiSession, error) {
 	if err != nil {
 		return nil, fmt.Errorf("connection not found")
 	}
-	if !isSSHProtocol(c) {
-		return nil, fmt.Errorf("the AI assistant works with SSH connections")
+	win, targetOK := aiTargetOK(c)
+	if !targetOK {
+		return nil, fmt.Errorf("the AI assistant works with SSH connections, and with RDP connections that have PowerShell remoting (WinRM) switched on")
+	}
+	if win && p.Purpose != "" {
+		return nil, fmt.Errorf("the log and file assistants work on SSH servers; use the AI assistant on this Windows server")
 	}
 	var prov aiProvider
 	var model string
@@ -359,7 +364,7 @@ func aiStart(p aiStartParams) (*aiSession, error) {
 		UID: randomToken(12), UserID: p.UserID, Username: p.Username, ConnID: c.ID, ConnName: c.Name, Host: c.Host,
 		ShareID: p.ShareID, Transport: transport, provider: prov, Model: model, Mode: mode, Auto: auto,
 		ShareNotes: p.ShareNotes && settingBool("ai_share_notes"), Started: time.Now(), lastActive: time.Now(),
-		conn: c, pending: map[string]*aiApproval{}, notify: make(chan struct{}), TokenID: p.TokenID, Scopes: p.Scopes,
+		conn: c, win: win, pending: map[string]*aiApproval{}, notify: make(chan struct{}), TokenID: p.TokenID, Scopes: p.Scopes,
 		Purpose: p.Purpose, FilePath: p.FilePath, ResumedFrom: p.ResumeFrom, Title: prevTitle, titled: prevTitle != "",
 	}
 	s.history = prevHistory
@@ -703,6 +708,12 @@ func (l *lockedBuf) Write(p []byte) (int, error) {
 // exec runs a command line on the session's SSH connection: stdout and stderr together,
 // the exit code, cancellation by the context (stop / kill) and a time limit.
 func (s *aiSession) exec(ctx context.Context, cmd, stdin string, timeout time.Duration) (string, int, error) {
+	if s.win {
+		if stdin != "" {
+			return "", -1, fmt.Errorf("writing files is not available on Windows servers; use run_powershell")
+		}
+		return s.execWindows(ctx, cmd, timeout)
+	}
 	if timeout <= 0 {
 		timeout = time.Duration(settingInt("ai_command_timeout_seconds")) * time.Second
 	}
@@ -793,7 +804,16 @@ func (s *aiSession) gather(ctx context.Context) {
 // gatherNow reads the server's system, home directory and login once; false when the server
 // could not be reached.
 func (s *aiSession) gatherNow(ctx context.Context) bool {
+	if s.win {
+		out, err := s.gatherWindows(ctx)
+		return s.gatherDone(out, err)
+	}
 	out, _, err := s.exec(ctx, `uname -srm 2>/dev/null; (. /etc/os-release 2>/dev/null && echo "$PRETTY_NAME"); printf 'WRM-HOME %s\n' "$HOME"; printf 'WRM-USER %s\n' "$(id -un 2>/dev/null)"`, "", 20*time.Second)
+	return s.gatherDone(out, err)
+}
+
+// gatherDone reads the WRM-HOME / WRM-USER lines of a gather script.
+func (s *aiSession) gatherDone(out string, err error) bool {
 	info := []string{}
 	if err == nil {
 		for _, l := range strings.Split(out, "\n") {
@@ -812,6 +832,10 @@ func (s *aiSession) gatherNow(ctx context.Context) bool {
 	} else {
 		info = append(info, "unknown (the server could not be reached: "+truncateStr(err.Error(), 200)+")")
 	}
+	return s.gatherInfo(info, err)
+}
+
+func (s *aiSession) gatherInfo(info []string, err error) bool {
 	notes := ""
 	if s.ShareNotes {
 		db.QueryRow(`SELECT notes FROM connections WHERE id=?`, s.ConnID).Scan(&notes)
@@ -858,6 +882,9 @@ func (s *aiSession) CallTool(ctx context.Context, call aiToolCall) aiToolResult 
 	if !ok {
 		s.audit(nil, "ai.tool_call", map[string]interface{}{"tool": truncateStr(call.Name, 80), "decision": aiDeny, "reason": "unknown tool"})
 		return fail("Unknown tool " + truncateStr(call.Name, 80) + ". Only the listed WRM tools exist; the mode can only be changed by the user in WRM.")
+	}
+	if why := s.aiWinMismatch(spec); why != "" {
+		return fail(why)
 	}
 	if !aiToolInScopes(call.Name, s.Scopes) {
 		s.audit(nil, "ai.tool_denied", map[string]interface{}{"tool": call.Name, "rule": "scope", "scopes": strings.Join(s.Scopes, ",")})
@@ -1137,7 +1164,7 @@ func (s *aiSession) run(ctx context.Context, call aiToolCall, pl *aiPlanned) aiT
 				OldSize: int64(len(pl.Old)), NewSize: int64(len(pl.NewText))})
 		}
 	} else {
-		out, code, err = s.exec(ctx, pl.Script, "", 0)
+		out, code, err = s.exec(ctx, pl.Script, "", pl.Timeout)
 	}
 	if err == nil && aiReadRealTools[call.Name] && strings.HasPrefix(out, "WRM-REAL ") {
 		i := strings.Index(out, "\n")
@@ -1587,7 +1614,12 @@ func aiKillAll(by int, reason string) int { return aiKillWhere(nil, by, reason) 
 
 func (s *aiSession) systemPrompt() string {
 	var b strings.Builder
-	b.WriteString("You are the AI assistant built into WRM PRO, a web remote manager for servers. You help the user operate one server over SSH.\n\n")
+	if s.win {
+		b.WriteString("You are the AI assistant built into WRM PRO, a web remote manager for servers. You help the user operate one Windows server through PowerShell remoting (WinRM).\n\n" +
+			"This is a Windows server: the SSH tools (run_command, read_file, journal …) are not available here. Use win_system_info, win_event_log, win_services, win_disks, win_processes, win_network, win_files (folders and log files such as C:\\IR), win_security_check (hardening and patch review; updates=true searches for missing updates) and run_powershell. Scripts run non-interactively as the connection's Windows user; never use Read-Host, Get-Credential or exit, and add -Confirm:$false where a cmdlet would ask. Prefer the read tools; for a change, say exactly what the script does, give a clear reason, and wait for WRM's approval.\n\n")
+	} else {
+		b.WriteString("You are the AI assistant built into WRM PRO, a web remote manager for servers. You help the user operate one server over SSH.\n\n")
+	}
 	fmt.Fprintf(&b, "Server: %s (%s). System: %s.\n", s.ConnName, hostOnly(s.Host), nonEmpty(s.osInfo, "unknown"))
 	if s.home != "" {
 		fmt.Fprintf(&b, "Home directory of the login: %s.\n", s.home)
