@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/base64"
-	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
@@ -13,7 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-	"unicode/utf16"
 )
 
 func TestPSClassify(t *testing.T) {
@@ -157,20 +155,17 @@ func TestWinrmSplitUser(t *testing.T) {
 	}
 }
 
-func decodePS(t *testing.T, args string) string {
-	i := strings.Index(args, "-EncodedCommand ")
-	if i < 0 {
-		t.Fatalf("no encoded command: %s", args)
+// decodePS checks the short bootstrap command line and decodes the script that came on
+// standard input (the Send streams of one command): the wrapper and the user's script.
+func decodePS(t *testing.T, args, stdin string) string {
+	if !strings.Contains(args, "-EncodedCommand "+psEncode(psBootstrap)) {
+		t.Fatalf("not the bootstrap command line: %s", args)
 	}
-	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(args[i+len("-EncodedCommand "):]))
+	b, err := base64.StdEncoding.DecodeString(strings.Join(strings.Fields(stdin), ""))
 	if err != nil {
 		t.Fatal(err)
 	}
-	u := make([]uint16, len(b)/2)
-	for i := range u {
-		u[i] = binary.LittleEndian.Uint16(b[i*2:])
-	}
-	outer := string(utf16.Decode(u))
+	outer := string(b)
 	// the user's script is base64 inside the wrapper
 	const mark = "FromBase64String('"
 	j := strings.Index(outer, mark)
@@ -186,13 +181,28 @@ func decodePS(t *testing.T, args string) string {
 	return outer + "\n" + string(in)
 }
 
+// sendStream returns the decoded stdin data of a Send request and whether it closes stdin.
+func sendStream(t *testing.T, s string) (string, bool) {
+	i := strings.Index(s, `<rsp:Stream Name="stdin"`)
+	if i < 0 {
+		t.Fatalf("no stdin stream: %s", s)
+	}
+	tag := s[i : i+strings.Index(s[i:], ">")+1]
+	data := s[i+len(tag) : i+strings.Index(s[i:], "</rsp:Stream>")]
+	b, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b), strings.Contains(tag, `End="true"`)
+}
+
 // a fake WS-Management endpoint: Create, Command, one timed-out Receive, output, Delete
 func TestWinrmRunFake(t *testing.T) {
 	winrmTestNoAuth = true
 	defer func() { winrmTestNoAuth = false }()
 	var mu sync.Mutex
 	var actions []string
-	var script string
+	var script, cmdArgs, stdin string
 	receives := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -208,8 +218,15 @@ func TestWinrmRunFake(t *testing.T) {
 			io.WriteString(w, `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:rsp="http://schemas.microsoft.com/wbem/wsman/1/windows/shell"><s:Body><rsp:Shell><rsp:ShellId>SHELL-1</rsp:ShellId></rsp:Shell></s:Body></s:Envelope>`)
 		case strings.HasSuffix(act, "/Command"):
 			a := s[strings.Index(s, "<rsp:Arguments>")+len("<rsp:Arguments>") : strings.Index(s, "</rsp:Arguments>")]
-			script = decodePS(t, a)
+			cmdArgs = a
 			io.WriteString(w, `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:rsp="http://schemas.microsoft.com/wbem/wsman/1/windows/shell"><s:Body><rsp:CommandResponse><rsp:CommandId>CMD-1</rsp:CommandId></rsp:CommandResponse></s:Body></s:Envelope>`)
+		case strings.HasSuffix(act, "/Send"):
+			d, end := sendStream(t, s)
+			stdin += d
+			if end {
+				script = decodePS(t, cmdArgs, stdin)
+			}
+			io.WriteString(w, `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope"><s:Body/></s:Envelope>`)
 		case strings.HasSuffix(act, "/Receive"):
 			receives++
 			if receives == 1 {
@@ -230,7 +247,9 @@ func TestWinrmRunFake(t *testing.T) {
 		return d.DialContext(ctx, "tcp", addr)
 	}}
 	tg.Port = atoiOr(port, 0)
-	out, code, err := winrmRunPS(context.Background(), tg, "Get-Service W32Time", 20*time.Second)
+	// longer than one stdin chunk, so it takes several Send messages
+	long := "Get-Service W32Time\n" + strings.Repeat("# padding to make the script long\n", 1000)
+	out, code, err := winrmRunPS(context.Background(), tg, long, 20*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +262,7 @@ func TestWinrmRunFake(t *testing.T) {
 	mu.Lock()
 	got := strings.Join(actions, ",")
 	mu.Unlock()
-	if got != "Create,Command,Receive,Receive,Delete" {
+	if got != "Create,Command,Send,Send,Receive,Receive,Delete" {
 		t.Fatalf("actions: %s", got)
 	}
 }
@@ -261,6 +280,8 @@ func TestPSClixml(t *testing.T) {
 type fakeWinRM struct {
 	mu      sync.Mutex
 	scripts []string
+	args    string
+	stdin   string
 	port    string
 }
 
@@ -283,9 +304,18 @@ func startFakeWinRM(t *testing.T) *fakeWinRM {
 		case strings.Contains(s, "shell/Command<"):
 			a := s[strings.Index(s, "<rsp:Arguments>")+len("<rsp:Arguments>") : strings.Index(s, "</rsp:Arguments>")]
 			f.mu.Lock()
-			f.scripts = append(f.scripts, decodePS(t, a))
+			f.args, f.stdin = a, ""
 			f.mu.Unlock()
 			io.WriteString(w, env+`<rsp:CommandResponse><rsp:CommandId>C1</rsp:CommandId></rsp:CommandResponse></s:Body></s:Envelope>`)
+		case strings.Contains(s, "shell/Send<"):
+			d, end := sendStream(t, s)
+			f.mu.Lock()
+			f.stdin += d
+			if end {
+				f.scripts = append(f.scripts, decodePS(t, f.args, f.stdin))
+			}
+			f.mu.Unlock()
+			io.WriteString(w, env+`</s:Body></s:Envelope>`)
 		case strings.Contains(s, "shell/Receive<"):
 			f.mu.Lock()
 			n := len(f.scripts)

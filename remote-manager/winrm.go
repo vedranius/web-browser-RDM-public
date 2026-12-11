@@ -491,8 +491,18 @@ func psEncode(script string) string {
 	return base64.StdEncoding.EncodeToString(b)
 }
 
-// psScriptMax keeps the encoded command line under cmd.exe's 8191 characters.
-const psScriptMax = 2400
+// psScriptMax is the longest script run_powershell accepts (the same limit as run_command).
+// The script travels on standard input, so the command line stays short whatever its size.
+const psScriptMax = 8000
+
+// psBootstrap is the whole command line: it reads the wrapped script, base64 of UTF-8, from
+// standard input and runs it. A long script on the command line itself fails on older
+// Windows long before PowerShell's own limit.
+const psBootstrap = `$wrmIn = ($input | Out-String) -replace '\s',''; Invoke-Expression ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($wrmIn)))`
+
+// winrmStdinChunk is how many base64 characters go in one Send message, well under the
+// smallest default MaxEnvelopeSizekb (150 KB on Windows Server 2012 R2).
+const winrmStdinChunk = 32000
 
 // psWrap runs a script so that errors are part of the text output and the exit code says
 // whether anything failed; no progress bars, no CLIXML.
@@ -585,18 +595,29 @@ func winrmRunPS(ctx context.Context, t winrmTarget, script string, timeout time.
 			call("http://schemas.xmlsoap.org/ws/2004/09/transfer/Delete", shell.ShellID, "", "", 10*time.Second)
 		}
 	}()
-	args := "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + psEncode(psWrap(script))
-	if len(args) > 32000 {
-		return "", -1, fmt.Errorf("the script is too long for one PowerShell command line; split it into smaller steps")
-	}
+	args := "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + psEncode(psBootstrap)
 	cmd, err := call(winrmActionBase+"Command", shell.ShellID,
-		`<w:OptionSet><w:Option Name="WINRS_CONSOLEMODE_STDIN">TRUE</w:Option><w:Option Name="WINRS_SKIP_CMD_SHELL">TRUE</w:Option></w:OptionSet>`,
+		`<w:OptionSet><w:Option Name="WINRS_CONSOLEMODE_STDIN">FALSE</w:Option><w:Option Name="WINRS_SKIP_CMD_SHELL">TRUE</w:Option></w:OptionSet>`,
 		`<rsp:CommandLine><rsp:Command>powershell.exe</rsp:Command><rsp:Arguments>`+xmlEscape(args)+`</rsp:Arguments></rsp:CommandLine>`, 30*time.Second)
 	if err != nil {
 		return "", -1, winrmExplain(err)
 	}
 	if cmd.CommandID == "" {
 		return "", -1, fmt.Errorf("WinRM did not start the command")
+	}
+	// the wrapped script on standard input, in lines of base64, the last one closing stdin
+	payload := base64.StdEncoding.EncodeToString([]byte(psWrap(script)))
+	for len(payload) > 0 {
+		n := min(len(payload), winrmStdinChunk)
+		line, end := payload[:n]+"\r\n", ""
+		payload = payload[n:]
+		if len(payload) == 0 {
+			end = ` End="true"`
+		}
+		if _, err := call(winrmActionBase+"Send", shell.ShellID, "",
+			`<rsp:Send><rsp:Stream Name="stdin" CommandId="`+xmlEscape(cmd.CommandID)+`"`+end+`>`+base64.StdEncoding.EncodeToString([]byte(line))+`</rsp:Stream></rsp:Send>`, 30*time.Second); err != nil {
+			return "", -1, winrmExplain(err)
+		}
 	}
 	out := &capBuffer{max: winrmOutputMax}
 	errOut := &capBuffer{max: winrmOutputMax}
