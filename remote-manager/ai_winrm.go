@@ -637,7 +637,7 @@ func aiEvaluatePS(mode string, auto *aiAutoLimits, cmd string, now time.Time) ai
 				continue
 			}
 			if matchAny(auto.Allow, st, false) == "" {
-				return aiDecision{Action: aiApprove, Rule: "auto_outside", Reason: "\"" + truncateStr(st, 80) + "\" is not in the session's allow list"}
+				return aiDecision{Action: aiApprove, Rule: "auto_outside", Reason: strconv.Quote(truncateStr(st, 80)) + " is not in the session's allow list"}
 			}
 		}
 		return aiDecision{Action: aiAllow, Rule: "auto", Auto: true, Reason: "allowed by the session's allow list"}

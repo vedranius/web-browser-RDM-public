@@ -497,12 +497,14 @@ const psScriptMax = 2400
 // psWrap runs a script so that errors are part of the text output and the exit code says
 // whether anything failed; no progress bars, no CLIXML.
 func psWrap(script string) string {
+	// The script travels as base64 and becomes a script block on the server, so nothing in
+	// it can change the wrapper around it.
+	b64 := base64.StdEncoding.EncodeToString([]byte(script))
 	return `$ProgressPreference='SilentlyContinue'; $ErrorActionPreference='Continue'; try { [Console]::OutputEncoding=[Text.Encoding]::UTF8 } catch {}
 $global:wrmFailed = $false
 try {
-& {
-` + script + `
-} 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $global:wrmFailed = $true; 'ERROR: ' + $_.ToString() } else { $_ } } | Out-String -Stream -Width 220
+$wrmBlock = [ScriptBlock]::Create([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('` + b64 + `')))
+& $wrmBlock 2>&1 | ForEach-Object { if ($_ -is [System.Management.Automation.ErrorRecord]) { $global:wrmFailed = $true; 'ERROR: ' + $_.ToString() } else { $_ } } | Out-String -Stream -Width 220
 } catch { 'ERROR: ' + $_.Exception.Message; exit 1 }
 if ($global:wrmFailed) { exit 1 }
 if ($LASTEXITCODE) { exit $LASTEXITCODE }
@@ -584,6 +586,9 @@ func winrmRunPS(ctx context.Context, t winrmTarget, script string, timeout time.
 		}
 	}()
 	args := "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand " + psEncode(psWrap(script))
+	if len(args) > 32000 {
+		return "", -1, fmt.Errorf("the script is too long for one PowerShell command line; split it into smaller steps")
+	}
 	cmd, err := call(winrmActionBase+"Command", shell.ShellID,
 		`<w:OptionSet><w:Option Name="WINRS_CONSOLEMODE_STDIN">TRUE</w:Option><w:Option Name="WINRS_SKIP_CMD_SHELL">TRUE</w:Option></w:OptionSet>`,
 		`<rsp:CommandLine><rsp:Command>powershell.exe</rsp:Command><rsp:Arguments>`+xmlEscape(args)+`</rsp:Arguments></rsp:CommandLine>`, 30*time.Second)

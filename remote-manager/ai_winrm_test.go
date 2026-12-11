@@ -170,7 +170,20 @@ func decodePS(t *testing.T, args string) string {
 	for i := range u {
 		u[i] = binary.LittleEndian.Uint16(b[i*2:])
 	}
-	return string(utf16.Decode(u))
+	outer := string(utf16.Decode(u))
+	// the user's script is base64 inside the wrapper
+	const mark = "FromBase64String('"
+	j := strings.Index(outer, mark)
+	if j < 0 {
+		t.Fatalf("the script is not base64-wrapped: %s", outer)
+	}
+	inner := outer[j+len(mark):]
+	inner = inner[:strings.Index(inner, "'")]
+	in, err := base64.StdEncoding.DecodeString(inner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return outer + "\n" + string(in)
 }
 
 // a fake WS-Management endpoint: Create, Command, one timed-out Receive, output, Delete
