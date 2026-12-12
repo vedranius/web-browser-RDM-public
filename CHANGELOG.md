@@ -1,3 +1,8 @@
+## [14.15.2] - 2026-12-12
+
+### Fixed
+- `run_powershell` on Windows servers refused scripts longer than about 2400 characters, although its description promises 8000. The script now travels on the WinRM input stream (base64 in `Send` messages of at most 32000 characters) and a short bootstrap command reads and runs it, so the command line stays the same length whatever the script's size. The limit is 8000 characters, as for `run_command`.
+
 ## [14.15.1] - 2026-12-12
 
 ### Fixed

@@ -2,6 +2,10 @@
 
 The [README](../README.md) shows the five latest versions. Earlier highlights are kept here, newest first; every change is in the [changelog](../CHANGELOG.md), and upgrade notes per version are in [UPGRADING.md](UPGRADING.md).
 
+## What's new in v14.13.0
+
+**One import with a preview for every tool you come from.** *Settings → Data → Import from another tool* takes a file from **mRemoteNG** (XML or CSV, also old fully encrypted files), **Remote Desktop Manager** (CSV), **RDCMan** (`.rdg`), a Windows **`.rdp`** file, **MobaXterm**, **WinSCP** (with stored passwords), **Remmina**, an **OpenSSH config** or **PuTTY**. WRM recognises the format and shows every connection it would create, with folder and jump host, and what it would skip, before anything is saved. The same server in two folders comes over into both, and importing the same file again creates nothing new. See [Import from other tools](#import-from-other-tools).
+
 ## What's new in v14.12.0
 
 **Pick the branch or tag for a Git upgrade from a list, and talk to serial and USB devices from the browser.** *Upgrade…* in the Git workspace now lists the branches and tags (newest first) of the service's project, with *Enter a custom ref…* for anything else. *Tools → Serial / USB devices…* opens a terminal to an Arduino, ESP32, STM32, Raspberry Pi Pico or USB-serial adapter plugged into your own computer, recognises the board by its USB ID, suggests port settings, keeps profiles per device and copies prompts for the AI assistant. It uses Web Serial (Chromium browsers, HTTPS or localhost); serial data stays in the browser.
