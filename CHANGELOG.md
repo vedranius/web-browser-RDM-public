@@ -1,3 +1,12 @@
+## [14.15.1] - 2026-12-12
+
+### Fixed
+- **AI apps asked to reconnect WRM shortly after connecting** although the sign-in was valid for days. The WRM bridge (Claude plugin, Claude Desktop extension, "all AI apps" setup) went into local mode when WRM did not answer while the app started it, and then offered only `wrm_connect`; apps that had already used WRM tools in the conversation lost them and showed *Reconnect*. The bridge now saves WRM's tool list next to the connection file (`~/.wrm/mcp-tools.json`) and offers it while the saved access is valid, reconnects to WRM on the next tool call, tries a refused connection at start up to three times (`WRM_MCP_INIT_TRIES`), and logs an unexpected error instead of exiting. Start, stop and connection problems appear in the app's MCP log (`wrm-mcp-bridge:` lines). Claude plugin 1.2.5.
+
+### Changed
+- **More than 50 servers per AI connection**: the fixed limit of 50 servers per AI connection (token or approved app) is now the policy `ai_mcp_max_connections` (default 1000, 1 to 10000, `WRM_AI_MCP_MAX_CONNECTIONS`), shown as *Servers per AI connection* in the AI connection settings.
+- Tests: `v14151_mcp_limit_test.go` and a third bridge test in `tools/test-mcpb-restart.js` (tools offered while WRM is down, reconnect on the next call, only `wrm_connect` once the access expired).
+
 ## [14.15.0] - 2026-12-11
 
 ### Added

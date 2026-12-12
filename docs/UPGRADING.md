@@ -2,6 +2,12 @@
 
 In general: replace the executable, AppImage or container image and keep the database and the encryption key. Database changes are additive, so the previous version still starts on the database after an upgrade. The notes below list what changes per version, newest first; see also the [changelog](../CHANGELOG.md).
 
+## Upgrading from v14.15.0
+
+- No database changes.
+- New setting `ai_mcp_max_connections` (default 1000, `WRM_AI_MCP_MAX_CONNECTIONS`): servers per AI connection, previously fixed at 50. Existing AI connections keep their servers.
+- Claude plugin 1.2.5: update the plugin (or download the Claude Desktop extension again, or rerun the "All AI apps" setup) to get the bridge that keeps WRM's tools while WRM is not reachable at start. The bridge saves `~/.wrm/mcp-tools.json` next to `~/.wrm/mcp.json`; `WRM_MCP_INIT_TRIES` (default 3) sets how often it tries a refused connection at start.
+
 ## Upgrading from v14.14.1
 
 - No database changes. RDP connection options gain `winrm` (`off`, `http`, `https`), `winrm_port` and `winrm_verify`; an older binary ignores them.
