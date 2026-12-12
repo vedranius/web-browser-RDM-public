@@ -37,6 +37,11 @@ const LOGIN_TTL_MS = 15 * 60 * 1000;
 const INIT_TIMEOUT_MS = Number(process.env.WRM_MCP_INIT_TIMEOUT_MS) || 20000;
 const RECONNECT_EVERY_MS = Number(process.env.WRM_MCP_RECONNECT_MS) || 5000;
 const CONFIG_FILE = clean(process.env.WRM_MCP_CONFIG) || path.join(os.homedir(), '.wrm', 'mcp.json');
+// The last tool list WRM gave for the saved address. While WRM does not answer at start the
+// bridge still offers these tools, so the app does not lose the tools a conversation already
+// uses (some apps then ask to "reconnect" the server); a call first reconnects to WRM.
+const TOOLS_FILE = CONFIG_FILE.replace(/\.json$/, '') + '-tools.json';
+const INIT_TRIES = Math.max(1, Number(process.env.WRM_MCP_INIT_TRIES) || 3);
 
 function clean(v) {
   v = String(v || '').trim();
@@ -306,10 +311,31 @@ function withConnectTool(raw, id) {
   let m;
   try { m = JSON.parse(raw); } catch (e) { return raw; }
   if (m && m.id === id && m.result && Array.isArray(m.result.tools) && !m.result.tools.some(t => t.name === 'wrm_connect')) {
+    saveTools(m.result.tools);
     m.result.tools.push(connectToolDef());
     return JSON.stringify(m);
   }
   return raw;
+}
+
+function saveTools(tools) {
+  if (!url || !tools.length) return;
+  try {
+    const tmp = TOOLS_FILE + '.' + process.pid + '.tmp';
+    fs.mkdirSync(path.dirname(TOOLS_FILE), {recursive: true, mode: 0o700});
+    fs.writeFileSync(tmp, JSON.stringify({url, saved_at: new Date().toISOString(), tools}) + '\n', {mode: 0o600});
+    fs.renameSync(tmp, TOOLS_FILE);
+  } catch (e) { log('cannot save the tool list: ' + e.message); }
+}
+
+// savedTools is the cached tool list of the saved WRM, only while its access is still valid.
+function savedTools() {
+  if (!savedAccessValid()) return [];
+  try {
+    const f = JSON.parse(fs.readFileSync(TOOLS_FILE, 'utf8'));
+    if (f && f.url === url && Array.isArray(f.tools)) return f.tools.filter(t => t && t.name && t.name !== 'wrm_connect');
+  } catch (e) { /* no cache yet */ }
+  return [];
 }
 
 // ─── sign-in (OAuth 2.1, PKCE, loopback redirect) ────
@@ -450,7 +476,7 @@ function local(raw, msg) {
   switch (msg.method) {
     case 'initialize': write(localInitialize(msg)); return;
     case 'ping': write(rpcResult(msg.id, {})); return;
-    case 'tools/list': write(rpcResult(msg.id, {tools: [connectToolDef()]})); return;
+    case 'tools/list': write(rpcResult(msg.id, {tools: savedTools().concat([connectToolDef()])})); return;
     case 'prompts/list': write(rpcResult(msg.id, {prompts: []})); return;
     case 'resources/list': write(rpcResult(msg.id, {resources: []})); return;
     case 'tools/call':
@@ -472,6 +498,19 @@ async function openWRM(initMsg) {
   if (!m || !m.result) throw new Error((m && m.error && m.error.message) || 'WRM gave no initialize answer');
   protocolVersion = m.result.protocolVersion || '';
   return m;
+}
+
+// openWRMRetry tries again a few times when WRM refuses the connection or resets it at start
+// (WRM or its container still starting, the computer just woke up); a refused token or a
+// timeout is not retried.
+async function openWRMRetry(initMsg) {
+  for (let i = 1; ; i++) {
+    try { return await openWRM(initMsg); } catch (e) {
+      if (!e.code || i >= INIT_TRIES) throw e;
+      log('WRM not reachable at start (' + e.message + '), try ' + (i + 1) + ' of ' + INIT_TRIES);
+      await new Promise(resolve => setTimeout(resolve, 1500 * i));
+    }
+  }
 }
 
 async function closeWRM() {
@@ -546,7 +585,7 @@ async function initialize(raw, msg) {
   await closeWRM();
   protocolVersion = '';
   try {
-    const m = await openWRM(msg);
+    const m = await openWRMRetry(msg);
     if (m.result.capabilities) m.result.capabilities.tools = Object.assign({}, m.result.capabilities.tools, {listChanged: true});
     mode = 'proxy';
     write(m);
@@ -561,7 +600,7 @@ async function initialize(raw, msg) {
 }
 
 async function forward(raw, msg) {
-  if (mode !== 'proxy' && !(msg.method === 'tools/call' && msg.params && msg.params.name === 'wrm_connect') && !(await reconnect())) { local(raw, msg); return; }
+  if (mode !== 'proxy' && !(msg.method === 'tools/call' && msg.params && msg.params.name === 'wrm_connect') && !(await reconnect(msg.method === 'tools/call'))) { local(raw, msg); return; }
   if (msg.method === 'tools/call' && msg.params && msg.params.name === 'wrm_connect') { await connectTool(msg.id, msg.params.arguments); return; }
   const isRequest = msg.id !== undefined && msg.id !== null && typeof msg.method === 'string';
   const fail = text => { log(text); if (isRequest) write(rpcError(msg.id, text)); };
@@ -808,6 +847,11 @@ if (process.argv[2] === '--setup') {
 }
 
 function serve() {
+  // A crash would end the server for the app until the user reconnects it: log and go on.
+  process.on('uncaughtException', e => log('unexpected error: ' + (e && e.stack || e)));
+  process.on('unhandledRejection', e => log('unexpected error: ' + (e && e.stack || e)));
+  process.stdout.on('error', e => { log('the app closed the connection: ' + e.message); process.exit(0); });
+  log('WRM MCP bridge ' + VERSION + ' started (pid ' + process.pid + ')');
   loadConnection();
   if (!target && lastError) log(lastError);
 
@@ -832,6 +876,7 @@ function serve() {
     pending.add(q);
   }
   rl.on('close', async () => {
+    log('the app closed stdin: stopping');
     await Promise.all([...pending]);
     await closeWRM();
     process.exit(0);

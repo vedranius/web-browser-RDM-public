@@ -57,7 +57,7 @@ test('Claude bridge reinitializes after WRM restart without reauth or server res
 
   const addr = server.address();
   const child = spawn(process.execPath, [bridge], {
-    env: {...process.env, WRM_MCP_URL: `http://127.0.0.1:${addr.port}/mcp`, WRM_MCP_TOKEN: 'wrm_pat_test', WRM_MCP_CONFIG: path.join(__dirname, '.missing-mcp-test-config')},
+    env: {...process.env, WRM_MCP_URL: `http://127.0.0.1:${addr.port}/mcp`, WRM_MCP_TOKEN: 'wrm_pat_test', WRM_MCP_CONFIG: path.join(require('node:fs').mkdtempSync(path.join(require('node:os').tmpdir(), 'wrm-mcpb-restart-')), 'mcp.json')},
     stdio: ['pipe', 'pipe', 'pipe'],
   });
   t.after(() => { if (!child.killed) child.kill(); });
@@ -234,4 +234,91 @@ test('Claude bridge shows a desktop notification for an approval request', {skip
   const lines = fs.readFileSync(out, 'utf8').trim().split('\n');
   assert.equal(lines.length, 1, 'one notification per approval');
   assert.match(lines[0], /WRM PRO: approval needed\|demo-api: systemctl restart nginx/);
+});
+
+// The app must not lose WRM's tools when the bridge starts while WRM does not answer: the
+// bridge offers the last tool list of the saved WRM, and a call reconnects first.
+test('Claude bridge keeps the saved tool list while WRM is down at start', async t => {
+  const fs = require('node:fs');
+  const os = require('node:os');
+  const calls = [];
+  const server = http.createServer(async (req, res) => {
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
+    if (body.method === 'initialize') {
+      res.writeHead(200, {'Content-Type': 'application/json', 'Mcp-Session-Id': 's1'});
+      res.end(JSON.stringify({jsonrpc: '2.0', id: body.id, result: {protocolVersion: '2025-06-18', capabilities: {tools: {}}, serverInfo: {name: 'wrm', version: '1'}}}));
+      return;
+    }
+    if (body.method === 'notifications/initialized') { res.writeHead(202); res.end(); return; }
+    calls.push(body.method + ':' + (body.params && body.params.name || ''));
+    res.writeHead(200, {'Content-Type': 'application/json'});
+    if (body.method === 'tools/list') res.end(JSON.stringify({jsonrpc: '2.0', id: body.id, result: {tools: [{name: 'list_connections'}, {name: 'read_log'}]}}));
+    else res.end(JSON.stringify({jsonrpc: '2.0', id: body.id, result: {content: [{type: 'text', text: 'demo-api'}]}}));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wrm-mcpb-tools-'));
+  t.after(() => fs.rmSync(dir, {recursive: true, force: true}));
+  const cfg = path.join(dir, 'mcp.json');
+  fs.writeFileSync(cfg, JSON.stringify({url: `http://127.0.0.1:${port}/mcp`, token: 'wrm_oat_saved', expires_at: new Date(Date.now() + 7 * 864e5).toISOString()}));
+  const env = {...process.env, WRM_MCP_CONFIG: cfg, WRM_MCP_INIT_TRIES: '1'};
+  delete env.WRM_MCP_URL;
+  delete env.WRM_MCP_TOKEN;
+  function start() {
+    const child = spawn(process.execPath, [bridge], {env, stdio: ['pipe', 'pipe', 'pipe']});
+    t.after(() => { if (!child.killed) child.kill(); });
+    child.stderr.resume();
+    const pending = new Map();
+    readline.createInterface({input: child.stdout}).on('line', line => {
+      let m;
+      try { m = JSON.parse(line); } catch (e) { return; }
+      if (m.id !== undefined && pending.has(String(m.id))) { pending.get(String(m.id))(m); pending.delete(String(m.id)); }
+    });
+    const send = m => new Promise((resolve, reject) => {
+      pending.set(String(m.id), resolve);
+      child.stdin.write(JSON.stringify(m) + '\n');
+      setTimeout(() => { if (pending.delete(String(m.id))) reject(new Error('timed out waiting for ' + m.method)); }, 8000).unref();
+    });
+    return {child, send};
+  }
+  const init = {jsonrpc: '2.0', id: 1, method: 'initialize', params: {protocolVersion: '2025-06-18', capabilities: {}, clientInfo: {name: 'tools-test'}}};
+
+  // 1. WRM up: the tool list is saved next to the connection file
+  const a = start();
+  await a.send(init);
+  const listed = await a.send({jsonrpc: '2.0', id: 2, method: 'tools/list'});
+  assert.deepEqual(listed.result.tools.map(x => x.name), ['list_connections', 'read_log', 'wrm_connect']);
+  a.child.kill();
+  assert.ok(fs.existsSync(path.join(dir, 'mcp-tools.json')));
+
+  // 2. WRM down at start: the same tools are offered
+  await new Promise(resolve => server.close(resolve));
+  const b = start();
+  const local = await b.send(init);
+  assert.match(local.result.instructions, /do NOT call wrm_connect/);
+  const offline = await b.send({jsonrpc: '2.0', id: 2, method: 'tools/list'});
+  assert.deepEqual(offline.result.tools.map(x => x.name), ['list_connections', 'read_log', 'wrm_connect']);
+  const down = await b.send({jsonrpc: '2.0', id: 3, method: 'tools/call', params: {name: 'list_connections', arguments: {}}});
+  assert.equal(down.result.isError, true);
+  assert.match(down.result.content[0].text, /saved sign-in is still valid/);
+
+  // 3. WRM back: the next call reconnects and reaches WRM
+  server.listen(port, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const up = await b.send({jsonrpc: '2.0', id: 4, method: 'tools/call', params: {name: 'list_connections', arguments: {}}});
+  assert.equal(up.result.content[0].text, 'demo-api');
+  assert.ok(calls.includes('tools/call:list_connections'));
+
+  // 4. an expired saved access offers only wrm_connect
+  fs.writeFileSync(cfg, JSON.stringify({url: `http://127.0.0.1:${port}/mcp`, token: 'wrm_oat_saved', expires_at: new Date(Date.now() - 1000).toISOString()}));
+  await new Promise(resolve => server.close(resolve));
+  const c = start();
+  await c.send(init);
+  const expired = await c.send({jsonrpc: '2.0', id: 2, method: 'tools/list'});
+  assert.deepEqual(expired.result.tools.map(x => x.name), ['wrm_connect']);
+  server.listen(port, '127.0.0.1');
+  await new Promise(resolve => server.once('listening', resolve));
 });

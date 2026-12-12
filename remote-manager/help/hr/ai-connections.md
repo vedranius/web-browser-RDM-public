@@ -17,10 +17,13 @@ WRM je MCP server. AI aplikacija na vašem računalu može otvoriti WRM sesiju n
    - **claude.ai / ChatGPT:** dodajte WRM-ovu MCP adresu kao konektor (za njih WRM mora biti dostupan s interneta).
    - **Claude Code, Codex, Gemini CLI, Cursor, OpenCode:** kopirajte prikazanu naredbu ili konfiguracijsku datoteku.
    - **Sve AI aplikacije odjednom:** jedna skripta za Windows ili Linux/macOS postavlja svaku pronađenu aplikaciju.
-3. Odaberite **servere**, **način** (samo čitanje, pitaj, automatski) i koliko dugo pristup traje. Aplikacija se prijavljuje OAuthom ili osobnim tokenom.
+3. Odaberite **servere**, **način** (samo čitanje, pitaj, automatski) i koliko dugo pristup traje. Aplikacija se prijavljuje OAuthom ili osobnim tokenom. Jedna AI veza može imati do 1000 servera (administrator to mijenja postavkom **Poslužitelja po AI vezi**).
 
 ## Dok radi
 **🤖 AI spojen** u gornjoj traci pokazuje sesije uživo; pregled uživo pokazuje svaki korak. Promjene čekaju vaše odobrenje u WRM-u (ili u aplikaciji kad ona može pitati). Vezu opozovete jednim klikom; administratori ih sve vide u *Admin → AI veze*.
+
+## Ako aplikacija traži ponovno spajanje
+WRM dodatak i proširenje čuvaju prijavu cijelo odobreno vrijeme. Kad WRM ne odgovara dok se aplikacija pokreće (WRM se ponovno pokreće, računalo se upravo probudilo), i dalje nude WRM alate i spajaju se pri sljedećem pozivu, pa se ne morate ponovno prijavljivati. Most zapisuje što se dogodilo u MCP zapisnik aplikacije (retci koji počinju s `wrm-mcp-bridge:`).
 
 ## Pomoć u vašoj AI aplikaciji
 Svaka AI aplikacija spojena na WRM dobiva i alat **wrm_help**: pitajte je *kako dodati jump host u WRM-u?* i ona čita ovu pomoć.

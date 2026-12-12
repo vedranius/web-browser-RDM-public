@@ -1,16 +1,26 @@
-## Web Remote Manager PRO v14.15.0 — The AI assistant and MCP on Windows servers
+## Web Remote Manager PRO v14.15.1 — AI apps stay connected, and more servers per AI connection
 
-### Added
+### Fixed
+
+- **No more "Reconnect" in AI apps while the sign-in is still valid**: when WRM did not answer while the app started the WRM plugin (WRM restarting, the computer just woke up), the plugin offered only its sign-in tool and the app asked you to reconnect. It now keeps offering the WRM tools, connects on the next call and does not ask you to sign in again. Update the Claude plugin to 1.2.5 (or download the Claude Desktop extension again).
+
+### Changed
+
+- **Up to 1000 servers per AI connection** instead of 50. Administrators can change the limit in the AI connection settings (*Servers per AI connection*).
+
+### Upgrade
+
+Use WRM's update action or replace the executable/container with the matching [v14.15.1](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.15.1) download. No database changes.
+
+[Full changelog](CHANGELOG.md)
+
+## Included from v14.15.0 — The AI assistant and MCP on Windows servers
+
+#### Added
 
 - **AI on Windows servers**: switch on *PowerShell remoting for AI (WinRM)* on an existing RDP connection and the AI assistant (AI button on the RDP window) and your AI connections (MCP) work on that Windows server, with the RDP connection's login. HTTP 5985 with NTLM and encrypted messages, or HTTPS 5986.
 - **What it can do there**: Event Log, services, disks, processes, network, log folders such as `C:\IR` (list, last lines, text search), a **security and patch review** (build, updates and missing updates, local administrators, firewall, open ports, SMBv1, TLS, RDP NLA, antivirus …) and PowerShell.
 - **Same approvals as on SSH**: reading runs directly; anything that changes the server shows you the exact script and runs only after you approve it; destructive scripts are refused.
-
-### Upgrade
-
-Use WRM's update action or replace the executable/container with the matching [v14.15.0](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.15.0) download. No database changes.
-
-[Full changelog](CHANGELOG.md)
 
 ## Included from v14.14.1 — A wiki with a screenshot of every feature
 
