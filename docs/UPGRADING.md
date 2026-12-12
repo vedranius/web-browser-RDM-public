@@ -2,6 +2,11 @@
 
 In general: replace the executable, AppImage or container image and keep the database and the encryption key. Database changes are additive, so the previous version still starts on the database after an upgrade. The notes below list what changes per version, newest first; see also the [changelog](../CHANGELOG.md).
 
+## Upgrading from v14.15.1
+
+- No database or setting changes.
+- `run_powershell` sends the script on the WinRM input stream instead of the command line; scripts up to 8000 characters work. Nothing to change on the Windows server.
+
 ## Upgrading from v14.15.0
 
 - No database changes.
