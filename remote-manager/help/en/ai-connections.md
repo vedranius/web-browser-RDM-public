@@ -17,10 +17,13 @@ WRM is an MCP server. An AI app on your computer can open a WRM session to a ser
    - **claude.ai / ChatGPT:** add WRM's MCP address as a connector (WRM must be reachable from the internet for these).
    - **Claude Code, Codex, Gemini CLI, Cursor, OpenCode:** copy the one command or the config file shown.
    - **All AI apps at once:** one script for Windows or Linux/macOS sets up every app found.
-3. Choose the **servers**, the **mode** (read-only, ask, automatic) and how long the access lasts. The app signs in with OAuth or a personal token.
+3. Choose the **servers**, the **mode** (read-only, ask, automatic) and how long the access lasts. The app signs in with OAuth or a personal token. One AI connection can include up to 1000 servers (administrators change this with **Servers per AI connection**).
 
 ## While it works
 **🤖 AI connected** in the top bar shows live sessions; a live view shows each step. Changes wait for your approval in WRM (or in the app when it can ask). Revoke a connection with one click; administrators see all of them in *Admin → AI connections*.
+
+## If the app asks to reconnect
+The WRM plugin and extension keep your sign-in for the whole approved lifetime. When WRM does not answer while the app starts (WRM restarting, the computer just woke up), they still offer the WRM tools and connect on the next call, so you don't need to sign in again. The bridge writes what happened to the app's MCP log (lines starting with `wrm-mcp-bridge:`).
 
 ## Help in your AI app
 Every AI app connected to WRM also gets the **wrm_help** tool: ask it *how do I add a jump host in WRM?* and it reads this help.

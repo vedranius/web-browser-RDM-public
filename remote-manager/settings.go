@@ -226,6 +226,7 @@ var settingSpecs = []settingSpec{
 	{Key: "ai_mcp_elicitation", Default: "1", Kind: "bool"},
 	{Key: "ai_mcp_later_approval", Default: "run", Kind: "enum", Enum: []string{"run", "repeat"}},
 	{Key: "ai_mcp_transfer_max_mb", Default: "100", Kind: "int", Min: 1, Max: 10240},
+	{Key: "ai_mcp_max_connections", Default: "1000", Kind: "int", Min: 1, Max: 10000},
 	// Audit & session recording
 	{Key: "audit_enabled", Default: "1", Kind: "bool", Alias: "AUDIT_ENABLED"},
 	{Key: "audit_retention_days", Default: "365", Kind: "int", Min: 7, Max: 3650},

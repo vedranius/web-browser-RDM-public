@@ -101,6 +101,7 @@ Object.assign(LANGS.en, {
   mcp_fa_user: '⚠ Full access for my AI sessions: nothing is refused outright, but everything WRM would block (destructive commands, deny lists, shutdown, secret files) asks me first, every time.',
   p_ai_mcp_elicitation: 'Approvals in the AI app', p_ai_mcp_elicitation_d: 'Ask for approvals also in the AI app (MCP elicitation) when it supports it. Approvals in WRM always work.',
   p_ai_mcp_transfer_max_mb: 'Transfer limit (MB)', p_ai_mcp_transfer_max_mb_d: 'The largest file the transfer scope copies.',
+  p_ai_mcp_max_connections: 'Servers per AI connection', p_ai_mcp_max_connections_d: 'How many servers one AI connection (token or approved app) may include.',
   mcpw_title: 'Connect an AI app (step by step)', mcpw_intro: 'WRM prepares the token and the exact setting for your app. You only copy it.',
   mcpw_s_client: 'App', mcpw_s_access: 'Servers and access', mcpw_s_connect: 'Connect', mcpw_s_test: 'Test',
   mcpw_pick: 'Which app do you want to connect?', mcpw_via_token: 'with a token (WRM creates it)', mcpw_via_oauth: 'sign in through WRM (no token)',
@@ -217,6 +218,7 @@ Object.assign(LANGS.hr, {
   mcp_fa_user: '⚠ Potpuni pristup za moje AI sesije: ništa se ne odbija, ali sve što bi WRM blokirao (destruktivne naredbe, liste zabrana, gašenje, tajne datoteke) prvo pita mene, svaki put.',
   p_ai_mcp_elicitation: 'Odobrenja u AI aplikaciji', p_ai_mcp_elicitation_d: 'Traži odobrenja i u AI aplikaciji (MCP elicitation) kad je podržava. Odobrenja u WRM-u uvijek rade.',
   p_ai_mcp_transfer_max_mb: 'Ograničenje prijenosa (MB)', p_ai_mcp_transfer_max_mb_d: 'Najveća datoteka koju opseg transfer kopira.',
+  p_ai_mcp_max_connections: 'Poslužitelja po AI vezi', p_ai_mcp_max_connections_d: 'Koliko poslužitelja smije imati jedna AI veza (token ili odobrena aplikacija).',
   mcpw_title: 'Povezivanje AI aplikacije (korak po korak)', mcpw_intro: 'WRM priprema token i točnu postavku za vašu aplikaciju. Vi je samo kopirate.',
   mcpw_s_client: 'Aplikacija', mcpw_s_access: 'Poslužitelji i pristup', mcpw_s_connect: 'Povezivanje', mcpw_s_test: 'Test',
   mcpw_pick: 'Koju aplikaciju želite povezati?', mcpw_via_token: 'tokenom (WRM ga stvara)', mcpw_via_oauth: 'prijava preko WRM-a (bez tokena)',
@@ -1142,7 +1144,7 @@ Object.assign(LANGS.hr, {
 
   // ── Admin panel → AI connections ──────────────────────
   const MCP_POLICY_KEYS = ['ai_mcp_enabled', 'ai_mcp', 'ai_mcp_modes', 'ai_mcp_scopes', 'ai_full_access', 'ai_full_access_mode', 'ai_full_access_blocked', 'ai_mcp_token_hours', 'ai_mcp_max_token_hours', 'ai_mcp_oauth',
-    'ai_mcp_elicitation', 'ai_mcp_later_approval', 'ai_mcp_redirect_uris', 'ai_mcp_allowed_origins', 'ai_mcp_public_url', 'ai_mcp_transfer_max_mb'];
+    'ai_mcp_elicitation', 'ai_mcp_later_approval', 'ai_mcp_redirect_uris', 'ai_mcp_allowed_origins', 'ai_mcp_public_url', 'ai_mcp_transfer_max_mb', 'ai_mcp_max_connections'];
   async function adminMCP() {
     const body = $('admin-body');
     let grants, clients, settings, c;

@@ -39,7 +39,6 @@ import (
 const (
 	mcpAllScopes        = "read_logs,run_readonly,run_with_approval,edit_file_with_approval,transfer,addons.manage,storage_read,storage_write,storage_delete,chains,full_access"
 	mcpMaxGrantsPerUser = 25
-	mcpMaxConnsPerGrant = 50
 	mcpPATPrefix        = "wrm_pat_"
 	mcpOAuthPrefix      = "wrm_oat_"
 )
@@ -356,8 +355,8 @@ func (q *mcpGrantRequest) validate(userID int) error {
 	if len(q.ConnIDs) == 0 {
 		return fmt.Errorf("choose at least one connection")
 	}
-	if len(q.ConnIDs) > mcpMaxConnsPerGrant {
-		return fmt.Errorf("at most %d connections per AI connection", mcpMaxConnsPerGrant)
+	if max := settingInt("ai_mcp_max_connections"); len(q.ConnIDs) > max {
+		return fmt.Errorf("at most %d connections per AI connection (policy ai_mcp_max_connections)", max)
 	}
 	seen := map[int]bool{}
 	var ids []int
