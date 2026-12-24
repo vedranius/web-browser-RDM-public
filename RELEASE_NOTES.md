@@ -1,18 +1,35 @@
-## Web Remote Manager PRO v14.60.1 - fixes from a new review of the whole code
+## Web Remote Manager PRO v14.61.0 - Highlight the connection you are working in
+
+### Added
+
+- **Track the active window:** in *Settings → General* (no tracking by default) the connection of the window you are working in can get a highlight in the connection list, and the highlight follows when you switch windows or tabs. Pick the behaviour: *No*, *Yes* (highlight only), *Full* (also opens collapsed folders and scrolls the tree to the entry) or *Recent only* (highlight the copy in the 🕘 Recent section). It works for terminals, file managers, remote desktops and serial consoles. The setting stays in your browser; nothing changes on the server.
+- A help article *Track the active window* in English and Croatian.
 
 ### Fixed
+
+- Killing an AI session in the middle of a turn no longer races with the running turn over its counters (requests, tool calls, tokens and cost).
+
+### Upgrade
+
+Use WRM's update action or replace the executable/container with the matching [v14.61.0](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.61.0) download. Nothing else changes. See [UPGRADING](docs/UPGRADING.md).
+
+[Full changelog](CHANGELOG.md)
+
+## Included from v14.60.1 - fixes from a new review of the whole code
+
+#### Fixed
 
 - **Git updates and symbolic links:** an installation folder that is a symbolic link was read as empty, so an update replaced its files without a backup. WRM now reads it, and never replaces linked files.
 - **Password rotation:** the new password is stored in the vault before the first server gets it. A crash, a full disk or a broken connection can no longer lose it.
 - **Command palette (Ctrl+K):** it lists its entries again.
 - A key path of `~`, a wrong ignore pattern of Medium or an incomplete command from an assistant can no longer end WRM.
 
-### Security
+#### Security
 
 - **AI in automatic mode with `*`:** the guard against destructive commands also looks behind `if`, `then` and `do`, into quoted scripts, and follows `cd`. Deletes that depend on the current directory, and commands that take the network down, ask you first.
 - *Files it must not change* also covers deleting, moving and changing the rights of a file.
 
-### Upgrade
+#### Upgrade
 
 Use WRM's update action or replace the executable/container with the matching [v14.60.1](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.60.1) download. No database change. Assistants in automatic mode ask a little more often than before; see [UPGRADING](docs/UPGRADING.md).
 

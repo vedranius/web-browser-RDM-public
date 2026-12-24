@@ -1,3 +1,14 @@
+## [14.61.0] - 2026-12-24
+
+### Added
+
+- **Track the active window** (Settings → General, no tracking by default): the connection of the window you are working in can get a highlight in the connection list, and the highlight follows when you switch windows or tabs. The setting picks the behaviour: *No*, *Yes* (highlight only), *Full* (also opens collapsed folders and scrolls the tree to the entry) or *Recent only* (highlight the copy in the 🕘 Recent section). It works for SSH terminals, file managers, remote desktops and serial consoles; a focused window without a connection clears the highlight. The setting stays in the browser and changes nothing on the server.
+- Help article *Track the active window* (English and Croatian).
+
+### Fixed
+
+- Killing an AI session in the middle of a turn no longer races with the running turn over its counters (requests, tool calls, tokens and cost); the kill now takes a consistent snapshot under the session lock.
+
 ## [14.60.1] - 2026-12-24
 
 Fixes from a review of the whole code of v14.59.0: its four high findings and everything found while checking the fixes. The medium and low findings follow in the next versions.
@@ -23,6 +34,7 @@ Fixes from a review of the whole code of v14.59.0: its four high findings and ev
 
 - No schema change and no new settings.
 - Tests: `v14591_fixes_test.go` (with two fuzz tests), `tools/test-smoke.js`. A new CI job, *UI in a browser*, starts WRM and runs all browser tests; a release waits for it.
+
 
 ## [14.60.0] - 2026-12-24
 
