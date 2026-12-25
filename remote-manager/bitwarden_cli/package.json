@@ -2,7 +2,7 @@
   "name": "wrm-bitwarden-cli",
   "private": true,
   "dependencies": {
-    "@bitwarden/cli": "2026.9.1"
+    "@bitwarden/cli": "2026.11.2"
   },
   "overrides": {
     "@koa/router": "15.7.2",
