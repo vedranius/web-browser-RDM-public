@@ -340,7 +340,7 @@ func logPatternsHandler(w http.ResponseWriter, r *http.Request, c Connection, ac
 	}
 	defer cl.Close()
 	start := time.Now()
-	raw, _ := monitorSSHCommandInput(ctx, cl, sb.String(), strings.Join(files, "\n")+"\n")
+	raw, _ := monitorSSHCommandInput(ctx, cl, c.ID, sb.String(), strings.Join(files, "\n")+"\n")
 	raw = strings.ToValidUTF8(raw, "�")
 	byFile := map[string][]string{}
 	cur := ""

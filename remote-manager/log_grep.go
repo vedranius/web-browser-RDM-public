@@ -141,7 +141,7 @@ func logGrepHandler(w http.ResponseWriter, r *http.Request, c Connection, acc *c
 	if len(files) > 0 {
 		input += strings.Join(files, "\n") + "\n"
 	}
-	raw, err := monitorSSHCommandInput(ctx, cl, sb.String(), input)
+	raw, err := monitorSSHCommandInput(ctx, cl, c.ID, sb.String(), input)
 	if err != nil && strings.TrimSpace(raw) == "" && ctx.Err() == nil {
 		// grep exits 1 when nothing matched; that is not an error.
 		raw = ""
@@ -352,7 +352,7 @@ func logLinesHandler(w http.ResponseWriter, r *http.Request, c Connection, acc *
 	if !journal {
 		input = files[0] + "\n"
 	}
-	raw, err := monitorSSHCommandInput(ctx, cl, cmd, input)
+	raw, err := monitorSSHCommandInput(ctx, cl, c.ID, cmd, input)
 	if err != nil && raw == "" {
 		jsonError(w, "Reading the log failed: "+err.Error(), 502)
 		return

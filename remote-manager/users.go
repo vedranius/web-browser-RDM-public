@@ -355,24 +355,26 @@ type userRow struct {
 	Role          string // admin, auditor, operator or user
 	BreakGlass    bool
 	SSOOnly       bool // signs in only through a directory
+	SudoAccess    bool // may use a connection's stored sudo credentials (sudo.go)
 }
 
 func loadUser(where string, arg interface{}) (*userRow, error) { return loadUserFrom(db, where, arg) }
 
 func loadUserFrom(d dbHandle, where string, arg interface{}) (*userRow, error) {
 	var u userRow
-	var isAdmin, disabled, totpEnabled, mustChange, breakGlass, ssoOnly int
+	var isAdmin, disabled, totpEnabled, mustChange, breakGlass, ssoOnly, sudoAccess int
 	var role string
 	err := d.QueryRowContext(context.Background(), `SELECT id, username, password_hash, is_admin, disabled, totp_enabled, COALESCE(totp_secret,''), totp_last_step,
 		COALESCE(recovery_codes,''), must_change_password, failed_logins, COALESCE(locked_until,''), COALESCE(display_name,''),
-		created_at, COALESCE(last_login_at,''), COALESCE(last_login_ip,''), COALESCE(password_changed_at,''), COALESCE(role,''), COALESCE(break_glass,0), COALESCE(sso_only,0)
+		created_at, COALESCE(last_login_at,''), COALESCE(last_login_ip,''), COALESCE(password_changed_at,''), COALESCE(role,''), COALESCE(break_glass,0), COALESCE(sso_only,0), COALESCE(sudo_access,0)
 		FROM users WHERE `+where, arg).Scan(&u.ID, &u.Username, &u.Hash, &isAdmin, &disabled, &totpEnabled, &u.TOTPSecret, &u.TOTPLastStep,
-		&u.Recovery, &mustChange, &u.FailedLogins, &u.LockedUntil, &u.DisplayName, &u.CreatedAt, &u.LastLoginAt, &u.LastLoginIP, &u.PasswordSetAt, &role, &breakGlass, &ssoOnly)
+		&u.Recovery, &mustChange, &u.FailedLogins, &u.LockedUntil, &u.DisplayName, &u.CreatedAt, &u.LastLoginAt, &u.LastLoginIP, &u.PasswordSetAt, &role, &breakGlass, &ssoOnly, &sudoAccess)
 	if err != nil {
 		return nil, err
 	}
 	u.IsAdmin, u.Disabled, u.TOTPEnabled, u.MustChange = isAdmin == 1, disabled == 1, totpEnabled == 1, mustChange == 1
 	u.Role, u.BreakGlass, u.SSOOnly = roleOf(u.IsAdmin, role), breakGlass == 1 && u.IsAdmin, ssoOnly == 1
+	u.SudoAccess = sudoAccess == 1
 	return &u, nil
 }
 
@@ -503,6 +505,8 @@ func mePayload(r *http.Request, userID int, restricted string) map[string]interf
 			"terminal_inline_images":   settingBool("terminal_inline_images"),
 			"desktop_clipboard":        settingBool("desktop_clipboard"),
 			"desktop_file_transfer":    settingBool("desktop_file_transfer"),
+			// v14.65.0: sudo access — administrators always have it (sudo.go)
+			"sudo": u.IsAdmin || u.SudoAccess,
 		},
 	}
 }
@@ -1444,7 +1448,7 @@ func apiAdminUsersHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		rows, err := db.Query(`SELECT u.id, u.username, COALESCE(u.display_name,''), u.is_admin, COALESCE(u.role,''), COALESCE(u.break_glass,0), u.disabled, u.totp_enabled, u.created_at,
+		rows, err := db.Query(`SELECT u.id, u.username, COALESCE(u.display_name,''), u.is_admin, COALESCE(u.role,''), COALESCE(u.break_glass,0), u.disabled, u.totp_enabled, u.created_at, COALESCE(u.sudo_access,0),
 			COALESCE(u.last_login_at,''), COALESCE(u.last_login_ip,''), COALESCE(u.locked_until,''), u.must_change_password,
 			COALESCE(u.email,''), COALESCE(u.email_verified,0), COALESCE(u.email_pending,''), COALESCE(u.activation_pending,0),
 			(SELECT COUNT(*) FROM connections c WHERE c.user_id=u.id),
@@ -1460,9 +1464,9 @@ func apiAdminUsersHandler(w http.ResponseWriter, r *http.Request) {
 		now, connected := time.Now(), usersConnected()
 		users := []map[string]interface{}{}
 		for rows.Next() {
-			var id, isAdmin, breakGlass, disabled, totp, mustChange, nConn, nShares, nSess, nPasskeys, emailOK, actPending int
+			var id, isAdmin, breakGlass, disabled, totp, mustChange, nConn, nShares, nSess, nPasskeys, emailOK, actPending, sudoAccess int
 			var username, dn, role, created, lastLogin, lastIP, lockedUntil, email, emailPending string
-			rows.Scan(&id, &username, &dn, &isAdmin, &role, &breakGlass, &disabled, &totp, &created, &lastLogin, &lastIP, &lockedUntil, &mustChange, &email, &emailOK, &emailPending, &actPending, &nConn, &nShares, &nSess, &nPasskeys)
+			rows.Scan(&id, &username, &dn, &isAdmin, &role, &breakGlass, &disabled, &totp, &created, &sudoAccess, &lastLogin, &lastIP, &lockedUntil, &mustChange, &email, &emailOK, &emailPending, &actPending, &nConn, &nShares, &nSess, &nPasskeys)
 			locked := false
 			if t, ok := parseTS(lockedUntil); ok && now.Before(t) {
 				locked = true
@@ -1473,7 +1477,8 @@ func apiAdminUsersHandler(w http.ResponseWriter, r *http.Request) {
 				"locked": locked, "must_change_password": mustChange == 1, "connections": nConn, "shares": nShares,
 				"sessions": nSess, "passkeys": nPasskeys,
 				"role": roleOf(isAdmin == 1, role), "break_glass": breakGlass == 1 && isAdmin == 1,
-				"email": email, "email_verified": emailOK == 1, "email_pending": emailPending,
+				"sudo_access": sudoAccess == 1,
+				"email":       email, "email_verified": emailOK == 1, "email_pending": emailPending,
 				"activation_pending": actPending == 1 && disabled == 1,
 			})
 		}
@@ -1500,6 +1505,7 @@ func apiAdminUsersHandler(w http.ResponseWriter, r *http.Request) {
 			RecordingLevel string `json:"recording_level"`
 			Email          string `json:"email"`
 			Invite         bool   `json:"invite"`
+			SudoAccess     bool   `json:"sudo_access"` // v14.65.0: may use stored sudo credentials (sudo.go)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 			jsonError(w, "Bad JSON", 400)
@@ -1523,7 +1529,7 @@ func apiAdminUsersHandler(w http.ResponseWriter, r *http.Request) {
 			role = rv
 		}
 		p.IsAdmin = role == userRoleAdmin
-		if (p.IsAdmin || role == userRoleAuditor) && !requireStepUp(w, r, "user_create_privileged") {
+		if (p.IsAdmin || role == userRoleAuditor || p.SudoAccess) && !requireStepUp(w, r, "user_create_privileged") {
 			return
 		}
 		// v14.6.2: an e-mail address, optionally with an invitation to choose the password.
@@ -1563,8 +1569,8 @@ func apiAdminUsersHandler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		now := time.Now().UTC().Format(time.RFC3339)
-		res, err := db.Exec(`INSERT INTO users (username, display_name, password_hash, is_admin, role, must_change_password, recording_level, created_at, password_changed_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-			p.Username, truncateStr(strings.TrimSpace(p.DisplayName), 80), hash, boolToInt(p.IsAdmin), storedRole(role), boolToInt(mustChange), p.RecordingLevel, now, now)
+		res, err := db.Exec(`INSERT INTO users (username, display_name, password_hash, is_admin, role, must_change_password, recording_level, created_at, password_changed_at, sudo_access) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+			p.Username, truncateStr(strings.TrimSpace(p.DisplayName), 80), hash, boolToInt(p.IsAdmin), storedRole(role), boolToInt(mustChange), p.RecordingLevel, now, now, boolToInt(p.SudoAccess))
 		if err != nil {
 			jsonError(w, "Username already exists", 400)
 			return
@@ -1630,6 +1636,7 @@ func apiAdminUserByIDHandler(w http.ResponseWriter, r *http.Request) {
 			DisplayName    *string `json:"display_name"`
 			RecordingLevel *string `json:"recording_level"`
 			Email          *string `json:"email"`
+			SudoAccess     *bool   `json:"sudo_access"` // v14.65.0: may use stored sudo credentials (sudo.go)
 		}
 		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
 			jsonError(w, "Bad JSON", 400)
@@ -1647,7 +1654,7 @@ func apiAdminUserByIDHandler(w http.ResponseWriter, r *http.Request) {
 			}
 			newRole = rv
 		}
-		privileged := newRole != target.Role || (p.Disabled != nil && *p.Disabled != target.Disabled) || (p.BreakGlass != nil && *p.BreakGlass != target.BreakGlass) || p.Email != nil
+		privileged := newRole != target.Role || (p.Disabled != nil && *p.Disabled != target.Disabled) || (p.BreakGlass != nil && *p.BreakGlass != target.BreakGlass) || p.Email != nil || (p.SudoAccess != nil && *p.SudoAccess != target.SudoAccess)
 		if privileged && !requireStepUp(w, r, "user_update") {
 			return
 		}
@@ -1685,6 +1692,10 @@ func apiAdminUserByIDHandler(w http.ResponseWriter, r *http.Request) {
 				tx.Exec(`UPDATE users SET break_glass=? WHERE id=?`, boolToInt(*p.BreakGlass), id)
 				changes["break_glass"] = *p.BreakGlass
 				signOut = *p.BreakGlass && !target.TOTPEnabled // the next sign-in must set up 2FA
+			}
+			if p.SudoAccess != nil && *p.SudoAccess != target.SudoAccess {
+				tx.Exec(`UPDATE users SET sudo_access=? WHERE id=?`, boolToInt(*p.SudoAccess), id)
+				changes["sudo_access"] = *p.SudoAccess
 			}
 			if p.Disabled != nil && *p.Disabled != target.Disabled {
 				tx.Exec(`UPDATE users SET disabled=? WHERE id=?`, boolToInt(*p.Disabled), id)

@@ -170,10 +170,11 @@ func (u *gitUnitSpec) file() (string, string) {
 	return u.Name, b.String()
 }
 
-// createUnit writes the unit file (never over an existing one) as root or with sudo -n,
+// createUnit writes the unit file (never over an existing one) as root, with sudo -n,
+// or with the connection's stored sudo password when the install facility allows it,
 // reloads systemd (and enables the unit) or makes supervisor read it. With start the
 // supervisor program is added (and started) right away.
-func createUnit(cl *ssh.Client, u *gitUnitSpec, start bool) (gitUnit, []string, error) {
+func createUnit(cl *ssh.Client, userID, connID int, u *gitUnitSpec, start bool) (gitUnit, []string, error) {
 	name, content := u.file()
 	var sb strings.Builder
 	sb.WriteString(gitSudoPrelude + "\none() { printf '%s' \"$1\" | tr '\\n\\t\\r' '   ' | cut -c1-300; }\n")
@@ -205,7 +206,13 @@ func createUnit(cl *ssh.Client, u *gitUnitSpec, start bool) (gitUnit, []string, 
 		}
 	}
 	sb.WriteString("echo WRM_OK\n")
-	out, err := runRemoteScript(cl, sb.String(), content, gitStepTimeout)
+	script, stdin := sb.String(), content
+	if cfg, pw := sudoForRequest(userID, connID, "install"); cfg != nil && pw != "" && cfg.OSHint != "windows" {
+		wrapped, _ := sudoWrapScript(script, pw)
+		script = wrapped
+		stdin = sudoStdin(pw, content)
+	}
+	out, err := runRemoteScript(cl, script, stdin, gitStepTimeout)
 	var warns []string
 	where := ""
 	for _, line := range strings.Split(out, "\n") {
@@ -857,7 +864,7 @@ func (c itemCtx) register(s *deploySession, unit *gitUnitSpec) error {
 	if unit != nil {
 		c.step("unit")
 		start := c.run.P.Restart.Mode == "now"
-		if _, notes, err := createUnit(s.cl, unit, start); err != nil {
+		if _, notes, err := createUnit(s.cl, c.run.UserID, s.in.ConnID, unit, start); err != nil {
 			c.log("unit", "fail", err.Error())
 			unitErr = fmt.Errorf("unit: %v (the files are installed)", err)
 		} else {

@@ -1706,6 +1706,9 @@ details.help summary { cursor: pointer; color: var(--accent); font-weight: 600; 
 #m-desk-box .desk-checks label { display: flex; align-items: center; gap: 6px; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text2); cursor: pointer; }
 #m-desk-box .desk-checks input { width: auto; }
 #m-desk-box .desk-checks label.off { opacity: .55; cursor: not-allowed; }
+#m-sudo-box .sudo-facs { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 6px 0; }
+#m-sudo-box .sudo-facs label { display: flex; align-items: center; gap: 6px; font-size: 12px; text-transform: none; letter-spacing: 0; font-weight: 500; color: var(--text2); cursor: pointer; }
+#m-sudo-box .sudo-facs input { width: auto; }
 .rp-screen .guac-holder { display: flex; justify-content: center; align-items: flex-start; overflow: hidden; }
 
 /* v10.5: SSH key store & credentials vault */
@@ -2363,6 +2366,42 @@ details.help summary { cursor: pointer; color: var(--accent); font-weight: 600; 
         </div>
         <label class="check-row" id="m-bmc-via-row"><input type="checkbox" id="m-bmc-via"> <span><b data-i18n="bmc_via">Through the jump host</b> — <span data-i18n="bmc_via_d">the management network is reached from the jump host of this connection (Redfish over SSH; ipmitool runs on the jump host).</span></span></label>
       </div>
+    </details>
+    <details class="tun-box own-only" id="m-sudo-box" style="display:none;">
+      <summary>🔑 <span data-i18n="sudo_title">Sudo access</span> <span class="pill" id="m-sudo-pill" style="display:none;"></span></summary>
+      <div class="muted-text" data-i18n="sudo_help">Stored sudo credentials let WRM run privileged operations on this server — file permissions, terminal commands that ask for a password, service restarts and security setup. The password is encrypted on the server and never shown in the browser.</div>
+      <label class="check-row"><input type="checkbox" id="m-sudo-on" onchange="sudoUIChange()"> <span><b data-i18n="sudo_enable">Enable sudo on this connection</b></span></label>
+      <div id="m-sudo-fields" style="display:none;">
+        <div class="field"><label data-i18n="sudo_pw_mode" for="m-sudo-mode">Sudo password</label>
+          <select id="m-sudo-mode" onchange="sudoUIChange()">
+            <option value="current" data-i18n="sudo_mode_current">Current password — the connection's login password</option>
+            <option value="specific" data-i18n="sudo_mode_specific">Set a specific password</option>
+            <option value="none" data-i18n="sudo_mode_none">Passwordless (sudo -n)</option>
+          </select>
+          <div class="muted-text" style="margin-top:4px;" id="m-sudo-mode-help"></div></div>
+        <div class="field" id="field-sudo-pass" style="display:none;"><label data-i18n="sudo_pw" for="m-sudo-pass">Sudo password</label><input type="password" id="m-sudo-pass" autocomplete="new-password">
+          <div class="muted-text" id="m-sudo-pass-note" style="display:none;margin-top:4px;">🔒 <span data-i18n="sudo_pw_stored">Stored and encrypted — leave empty to keep it.</span></div></div>
+        <div class="field"><label data-i18n="sudo_facilities">Facilities that may use sudo</label>
+          <div class="sudo-facs" id="m-sudo-facs">
+            <label><input type="checkbox" id="m-sudo-fac-ai" onchange="sudoUIChange()"> <span data-i18n="sudo_fac_ai">AI assistant commands</span></label>
+            <label><input type="checkbox" id="m-sudo-fac-scripts" onchange="sudoUIChange()"> <span data-i18n="sudo_fac_scripts">Terminal (answers sudo prompts)</span></label>
+            <label><input type="checkbox" id="m-sudo-fac-security" onchange="sudoUIChange()"> <span data-i18n="sudo_fac_security">Security checks</span></label>
+            <label><input type="checkbox" id="m-sudo-fac-install" onchange="sudoUIChange()"> <span data-i18n="sudo_fac_install">Software installations</span></label>
+            <label><input type="checkbox" id="m-sudo-fac-system" onchange="sudoUIChange()"> <span data-i18n="sudo_fac_system">System changes</span></label>
+            <label><input type="checkbox" id="m-sudo-fac-monitoring" onchange="sudoUIChange()"> <span data-i18n="sudo_fac_monitoring">Monitoring checks</span></label>
+          </div>
+          <div class="muted-text" style="margin-top:4px;" data-i18n="sudo_fac_help">The file manager uses the stored credentials for privileged file operations whenever sudo is enabled.</div></div>
+        <div class="field"><label data-i18n="sudo_os" for="m-sudo-os">Operating system family</label>
+          <select id="m-sudo-os" onchange="sudoUIChange()">
+            <option value="" data-i18n="sudo_os_auto">Auto (detect)</option>
+            <option value="linux">Linux</option>
+            <option value="darwin" data-i18n="sudo_os_darwin">macOS (Darwin)</option>
+            <option value="freebsd">FreeBSD</option>
+            <option value="windows" data-i18n="sudo_os_windows">Windows (never uses sudo)</option>
+          </select>
+          <div class="muted-text" style="margin-top:4px;" data-i18n="sudo_os_help">Each operating system asks for the sudo password in its own words; WRM matches the exact prompt before answering in the terminal. With Auto the terminal helper stays off and the automated flows run sudo without prompt matching.</div></div>
+      </div>
+      <div class="muted-text" id="m-sudo-err" style="display:none;"></div>
     </details>
     <details class="tun-box" id="m-tun-box">
       <summary>🔀 <span data-i18n="tunnels_title">SSH tunnels (port forwarding)</span> <span class="pill" id="m-tun-count" style="display:none;"></span></summary>
@@ -3240,6 +3279,7 @@ details.help summary { cursor: pointer; color: var(--accent); font-weight: 600; 
       <option value="user" data-i18n="urole_user">User</option><option value="operator" data-i18n="urole_operator">Operator</option>
       <option value="auditor" data-i18n="urole_auditor">Security auditor</option><option value="admin" data-i18n="urole_admin">Administrator</option></select>
       <div class="muted-text" style="margin-top:4px;" id="nu-role-hint"></div></div>
+    <div class="field field-check" id="nu-sudo-row" style="margin:10px 0;"><input type="checkbox" id="nu-sudo"><label for="nu-sudo" style="margin:0;text-transform:none;letter-spacing:0;font-size:12px;font-weight:500;color:var(--text);" data-i18n="sudo_access">Sudo access</label><div class="muted-text" style="margin-top:2px;" data-i18n="sudo_access_d">This account may use stored sudo credentials on connections it owns. Administrators always have it.</div></div>
     <div class="field"><label data-i18n="rec_level_lbl" for="nu-record">Session recording</label><select id="nu-record">
       <option value="" data-i18n="rec_level_default">As the server settings</option>
       <option value="none" data-i18n="rec_level_none">Off for this user</option>
@@ -8192,6 +8232,70 @@ Object.assign(LANGS.hr, {
 });
 Object.assign(LANGS.en, { share_fold:'Open or close {name}' });
 Object.assign(LANGS.hr, { share_fold:'Otvori ili zatvori {name}' });
+Object.assign(LANGS.en, {
+  sudo_title: 'Sudo access',
+  sudo_help: 'Stored sudo credentials let WRM run privileged operations on this server — file permissions, terminal commands that ask for a password, service restarts and security setup. The password is encrypted on the server and never shown in the browser.',
+  sudo_enable: 'Enable sudo on this connection',
+  sudo_pw_mode: 'Sudo password',
+  sudo_mode_current: "Current password — the connection's login password",
+  sudo_mode_specific: 'Set a specific password',
+  sudo_mode_none: 'Passwordless (sudo -n)',
+  sudo_no_login_pw: 'This connection has no login password, so the current-password option has nothing to send. Set a specific password or use passwordless sudo instead.',
+  sudo_pw: 'Sudo password',
+  sudo_pw_stored: 'Stored and encrypted — leave empty to keep it.',
+  sudo_facilities: 'Facilities that may use sudo',
+  sudo_fac_ai: 'AI assistant commands',
+  sudo_fac_scripts: 'Terminal (answers sudo prompts)',
+  sudo_fac_security: 'Security checks',
+  sudo_fac_install: 'Software installations',
+  sudo_fac_system: 'System changes',
+  sudo_fac_monitoring: 'Monitoring checks',
+  sudo_fac_help: 'The file manager uses the stored credentials for privileged file operations whenever sudo is enabled.',
+  sudo_os: 'Operating system family',
+  sudo_os_auto: 'Auto (detect)',
+  sudo_os_darwin: 'macOS (Darwin)',
+  sudo_os_windows: 'Windows (never uses sudo)',
+  sudo_os_help: 'Each operating system asks for the sudo password in its own words; WRM matches the exact prompt before answering in the terminal. With Auto the terminal helper stays off and the automated flows run sudo without prompt matching.',
+  sudo_pill: 'sudo',
+  sudo_access: 'Sudo access',
+  sudo_access_d: 'This account may use stored sudo credentials on connections it owns. Administrators always have it.',
+  sudo_access_on: 'Grant sudo access',
+  sudo_access_off: 'Revoke sudo access',
+  sudo_access_q: 'Give {u} permission to use sudo on their own connections? They can store sudo passwords and run privileged operations.',
+  sudo_access_off_q: "Take away {u}'s sudo permission? Existing sudo settings on their connections stop working.",
+});
+Object.assign(LANGS.hr, {
+  sudo_title: 'Sudo pristup',
+  sudo_help: 'Spremljeni sudo podaci omogućuju WRM-u pokretanje privilegiranih operacija na ovom poslužitelju — dopuštenja datoteka, terminalski nalozi koji traže lozinku, ponovno pokretanje servisa i sigurnosnu postavu. Lozinka je šifrirana na poslužitelju i nikad se ne prikazuje u pregledniku.',
+  sudo_enable: 'Uključi sudo na ovoj vezi',
+  sudo_pw_mode: 'Sudo lozinka',
+  sudo_mode_current: 'Trenutna lozinka — lozinka za prijavu na vezu',
+  sudo_mode_specific: 'Postavi specifičnu lozinku',
+  sudo_mode_none: 'Bez lozinke (sudo -n)',
+  sudo_no_login_pw: 'Ova veza nema lozinku za prijavu, pa opcija trenutne lozinke nema što poslati. Postavite specifičnu lozinku ili koristite sudo bez lozinke.',
+  sudo_pw: 'Sudo lozinka',
+  sudo_pw_stored: 'Spremljeno i šifrirano — ostavite prazno da se zadrži.',
+  sudo_facilities: 'Sustavi koji smiju koristiti sudo',
+  sudo_fac_ai: 'Nalozi AI asistenta',
+  sudo_fac_scripts: 'Terminal (odgovara na sudo upite)',
+  sudo_fac_security: 'Sigurnosne provjere',
+  sudo_fac_install: 'Instalacije softvera',
+  sudo_fac_system: 'Sistemske promjene',
+  sudo_fac_monitoring: 'Monitoring provjere',
+  sudo_fac_help: 'File manager koristi spremljene podatke za privilegirane operacije nad datotekama dok je sudo uključen.',
+  sudo_os: 'Porodica operativnog sustava',
+  sudo_os_auto: 'Auto (detekcija)',
+  sudo_os_darwin: 'macOS (Darwin)',
+  sudo_os_windows: 'Windows (nikad ne koristi sudo)',
+  sudo_os_help: 'Svaki operativni sustav traži sudo lozinku svojim riječima; WRM prepoznaje točan upit prije odgovora u terminalu. Uz Auto terminalski pomoćnik ostaje isključen, a automatizirani tokovi pokreću sudo bez prepoznavanja upita.',
+  sudo_pill: 'sudo',
+  sudo_access: 'Sudo pristup',
+  sudo_access_d: 'Ovaj račun može koristiti spremljene sudo podatke na vezama koje posjeduje. Administratori ga uvijek imaju.',
+  sudo_access_on: 'Dodijeli sudo pristup',
+  sudo_access_off: 'Ukloni sudo pristup',
+  sudo_access_q: 'Daj {u} dopuštenje da koristi sudo na svojim vezama? Može spremiti sudo lozinke i pokretati privilegirane operacije.',
+  sudo_access_off_q: 'Uzmi {u} sudo dopuštenje? Postojeće sudo postavke na njegovim vezama prestaju raditi.',
+});
 function t(k) { return (LANGS[currentLang] && LANGS[currentLang][k]) || (LANGS.en && LANGS.en[k]) || k; }
 // textOr returns the text of a key that not everything has, or something else.
 function textOr(k, other) { const v = t(k); return v === k ? other : v; }
@@ -10329,6 +10433,7 @@ function openConnModal(id, focusTunnels, folderId) {
   fillAuthRefSelects(c);
   onAuthMethodChange();
   onProtoChange();
+  sudoFormInit(c);
   const tr = document.getElementById('conn-test-result'); tr.className = 'conn-test-result'; tr.textContent = '';
   document.getElementById('modal-conn').classList.add('open');
   setTimeout(() => { if (!document.getElementById('modal-conn').contains(document.activeElement)) document.getElementById('m-name').focus(); }, 50);
@@ -10528,6 +10633,73 @@ function onCredPick() {
   info.innerHTML = parts.join(' · ');
 }
 
+// ─── Sudo settings of the connection dialog (v14.65.0) ─────────────
+//
+// The settings live on their own endpoint; they are saved right after the
+// connection itself and the fetch wrapper handles the step-up confirmation.
+// The stored sudo password never comes back from the server: an empty field
+// keeps the stored one. The section is offered only when the account has sudo
+// access (the policy flag) and the connection is an SSH one.
+let sudoDirty = false;
+const SUDO_FACS = ['ai', 'scripts', 'security', 'install', 'system', 'monitoring'];
+
+function sudoVisible() {
+  const pol = (currentUser && currentUser.policy) || {};
+  return !!pol.sudo && document.getElementById('m-proto').value === 'SSH' && !document.getElementById('modal-conn').classList.contains('share-tun-only');
+}
+
+function sudoSyncFields() {
+  const on = document.getElementById('m-sudo-on').checked;
+  const mode = document.getElementById('m-sudo-mode').value;
+  document.getElementById('m-sudo-fields').style.display = on ? '' : 'none';
+  document.getElementById('field-sudo-pass').style.display = on && mode === 'specific' ? '' : 'none';
+  const c = conns.find(x => x.id === Number(document.getElementById('m-id').value));
+  document.getElementById('m-sudo-mode-help').textContent = mode === 'current' && c && !c.has_password ? t('sudo_no_login_pw') : '';
+}
+
+function sudoUIChange() { sudoDirty = true; sudoSyncFields(); }
+
+function sudoFormInit(c) {
+  const box = document.getElementById('m-sudo-box');
+  const show = sudoVisible() && !(c && c.temporary);
+  box.style.display = show ? '' : 'none';
+  document.getElementById('m-sudo-on').checked = false;
+  document.getElementById('m-sudo-mode').value = 'current';
+  document.getElementById('m-sudo-os').value = '';
+  SUDO_FACS.forEach(f => { document.getElementById('m-sudo-fac-' + f).checked = false; });
+  document.getElementById('m-sudo-pass').value = '';
+  document.getElementById('m-sudo-pass-note').style.display = 'none';
+  document.getElementById('m-sudo-mode-help').textContent = '';
+  const pill = document.getElementById('m-sudo-pill');
+  pill.style.display = 'none'; pill.textContent = '';
+  const err = document.getElementById('m-sudo-err');
+  err.style.display = 'none'; err.textContent = '';
+  box.open = false;
+  sudoDirty = false;
+  sudoSyncFields();
+  if (!show || !c || c.temporary) return;
+  fetch('/api/connections/' + c.id + '/sudo').then(r => r.ok ? r.json() : null).then(s => {
+    if (!s || document.getElementById('m-id').value != c.id) return;
+    document.getElementById('m-sudo-on').checked = !!s.enabled;
+    document.getElementById('m-sudo-mode').value = s.mode || 'current';
+    document.getElementById('m-sudo-os').value = s.os_hint || '';
+    (s.facilities || []).forEach(f => { const el = document.getElementById('m-sudo-fac-' + f); if (el) el.checked = true; });
+    document.getElementById('m-sudo-pass-note').style.display = s.has_password && s.mode === 'specific' ? '' : 'none';
+    if (s.enabled) { pill.style.display = ''; pill.textContent = t('sudo_pill'); box.open = true; }
+    sudoSyncFields();
+  }).catch(() => {});
+}
+
+function sudoFormPayload() {
+  return {
+    enabled: document.getElementById('m-sudo-on').checked,
+    mode: document.getElementById('m-sudo-mode').value,
+    password: document.getElementById('m-sudo-pass').value,
+    facilities: SUDO_FACS.filter(f => document.getElementById('m-sudo-fac-' + f).checked),
+    os_hint: document.getElementById('m-sudo-os').value,
+  };
+}
+
 function connFormPayload() {
   return {label:visualValue('m'),
     options: document.getElementById('m-auth').value === 'BITWARDEN' ? {bitwarden_item:document.getElementById('m-bitwarden').value} : DESK_PROTOCOLS.includes(document.getElementById('m-proto').value) || document.getElementById('m-proto').value === 'SERIAL' ? readDeskOptions() : undefined,
@@ -10567,6 +10739,7 @@ async function saveConn() {
   if (!done) return;
   // Everything the later requests need is read now: the dialog can show another connection by then.
   const dialog = connDialogSeq, mon = connMonValues(), tunnelRows = tunnelEditor.dirty ? readTunnelRows() : null;
+  const sudoBody = sudoDirty && document.getElementById('m-sudo-box').style.display !== 'none' ? sudoFormPayload() : null;
   try {
   const id = document.getElementById('m-id').value;
   const res = await fetch(id ? '/api/connections/' + id : '/api/connections', {
@@ -10581,10 +10754,15 @@ async function saveConn() {
       if (!tr.ok) { showToast(t('tun_save_failed') + ': ' + await apiError(tr), 'error', 8000); loadData(); return; }
       if (dialog === connDialogSeq) tunnelEditor.dirty = false;
     }
+    // The sudo settings go to their own endpoint; the fetch wrapper handles the step-up confirmation.
+    if (cid && sudoBody) {
+      const sr = await fetch('/api/connections/' + cid + '/sudo', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(sudoBody)});
+      if (!sr.ok) { showToast(await apiError(sr), 'error', 8000); return; } // the dialog stays open for a fix
+    }
     const monErr = cid ? await saveConnMonitoring(cid, b.protocol, mon) : '';
     if (dialog === connDialogSeq) {
       closeModal('modal-conn');
-      document.getElementById('m-pass').value = ''; document.getElementById('m-key').value = '';
+      document.getElementById('m-pass').value = ''; document.getElementById('m-key').value = ''; document.getElementById('m-sudo-pass').value = '';
     }
     showToast(id ? t('connection_updated') : t('connection_created'), 'success');
     if (monErr) showToast(t('cm_save_failed') + ': ' + monErr, 'error', 8000);
@@ -11476,7 +11654,7 @@ function renderAdminUsers() {
   document.getElementById('adm-users-table').innerHTML = `<table class="admin-table"><thead><tr><th>${esc(t('user'))}</th><th>${esc(t('status'))}</th><th>${esc(t('last_login'))}</th><th>${esc(t('connections_lc'))}</th><th>${esc(t('created'))}</th><th></th></tr></thead><tbody>` +
     list.map(u => `<tr>
       <td>${u.online ? '<span class="online-dot"></span>' : ''}<b style="color:var(--text);">${esc(u.username)}</b>${u.display_name ? ' <span class="muted-text">' + esc(u.display_name) + '</span>' : ''}${u.email || u.email_pending ? `<div class="sub">✉ ${esc(u.email || u.email_pending)}${u.email_verified ? '' : ' · ' + esc(t('mail_unverified'))}</div>` : ''}${u.activation_pending ? `<div class="sub">⏳ ${esc(t('usr_activation_pending'))}</div>` : ''}
-        <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${userRolePill(u)}${(u.sso || []).length ? '<span class="pill info" title="' + esc(t(u.sso_only ? 'sso_only_d' : 'sso_linked_d')) + '">🏢 ' + esc(u.sso.join(', ')) + '</span>' : ''}${u.break_glass ? '<span class="pill bad" title="' + esc(t('break_glass_d')) + '">🚨 ' + esc(t('break_glass')) + '</span>' : ''}${u.totp_enabled ? '<span class="pill ok">2FA</span>' : ''}${u.id === currentUser.id ? '<span class="pill info">' + esc(t('you')) + '</span>' : ''}${(u.teams || []).map(tm => '<span class="pill">👥 ' + esc(tm.name) + (tm.lead ? ' ★' : '') + '</span>').join('')}</div></td>
+        <div style="margin-top:3px;display:flex;gap:4px;flex-wrap:wrap;">${userRolePill(u)}${(u.sso || []).length ? '<span class="pill info" title="' + esc(t(u.sso_only ? 'sso_only_d' : 'sso_linked_d')) + '">🏢 ' + esc(u.sso.join(', ')) + '</span>' : ''}${u.break_glass ? '<span class="pill bad" title="' + esc(t('break_glass_d')) + '">🚨 ' + esc(t('break_glass')) + '</span>' : ''}${u.sudo_access && !u.is_admin ? '<span class="pill info" title="' + esc(t('sudo_access_d')) + '">🔑 ' + esc(t('sudo_access')) + '</span>' : ''}${u.totp_enabled ? '<span class="pill ok">2FA</span>' : ''}${u.id === currentUser.id ? '<span class="pill info">' + esc(t('you')) + '</span>' : ''}${(u.teams || []).map(tm => '<span class="pill">👥 ' + esc(tm.name) + (tm.lead ? ' ★' : '') + '</span>').join('')}</div></td>
       <td>${u.disabled ? `<span class="pill bad">${esc(t('disabled'))}</span>` : u.locked ? `<span class="pill bad">🔒 ${esc(t('locked'))}</span>` : `<span class="pill ok">${esc(t('active'))}</span>`}${u.must_change_password ? `<div class="sub">${esc(t('must_change_pw_short'))}</div>` : ''}</td>
       <td>${esc(fmtTime(u.last_login_at))}<div class="sub mono">${esc(u.last_login_ip || '')}</div></td>
       <td>${u.connections} · <span class="muted-text">${u.shares} ${esc(t('adm_shares').toLowerCase())} · ${u.sessions} ${esc(t('sessions_lc'))}</span></td>
@@ -11498,6 +11676,7 @@ function adminUserMenu(e, id) {
     <div class="ctx-section">${esc(t('role_lbl'))}</div>
     ${['admin', 'operator', 'user', 'auditor'].map(r => `<div class="ctx-item ${self && r !== 'admin' ? 'disabled' : ''}" onclick="closeAllCtx(); adminUserUpdate(${id}, {role: '${r}'})">${u.role === r ? '✓' : '\u2003'} ${esc(t('urole_' + r))}</div>`).join('')}
     ${u.is_admin ? `<div class="ctx-item" onclick="closeAllCtx(); adminBreakGlass(${id}, ${!u.break_glass})">🚨 ${esc(t(u.break_glass ? 'break_glass_off' : 'break_glass_on'))}</div>` : ''}
+    ${!u.is_admin ? `<div class="ctx-item" onclick="closeAllCtx(); adminSudoToggle(${id}, ${!u.sudo_access})">🔑 ${esc(t(u.sudo_access ? 'sudo_access_off' : 'sudo_access_on'))}</div>` : ''}
     <div class="ctx-hr"></div>
     <div class="ctx-item" onclick="closeAllCtx(); adminResetPassword(${id})">🔑 ${esc(t('reset_password'))}</div>
     ${u.totp_enabled || u.passkeys ? `<div class="ctx-item" onclick="closeAllCtx(); adminUserAction(${id}, 'reset-2fa', 'reset_2fa_q')">🔐 ${esc(t('reset_2fa'))}</div>` : ''}
@@ -11518,6 +11697,14 @@ function userRolePill(u) {
 async function adminBreakGlass(id, on) {
   if (on && !(await uiConfirm(t('break_glass_q'), {okText: t('break_glass_on')}))) return;
   adminUserUpdate(id, {break_glass: on});
+}
+
+async function adminSudoToggle(id, on) {
+  const u = adminUsersCache.find(x => x.id === id);
+  if (!u) return;
+  const q = on ? t('sudo_access_q').replace('{u}', u.username) : t('sudo_access_off_q').replace('{u}', u.username);
+  if (!(await uiConfirm(q, {okText: t(on ? 'sudo_access_on' : 'sudo_access_off')}))) return;
+  adminUserUpdate(id, {sudo_access: on});
 }
 
 async function adminUserUpdate(id, body) {
@@ -12277,6 +12464,7 @@ function openNewUser() {
     nuInviteToggle();
   }).catch(() => {});
   document.getElementById('nu-must-change').checked = true;
+  document.getElementById('nu-sudo').checked = false;
   document.getElementById('nu-record').value = '';
   const nr = document.getElementById('nu-role');
   nr.value = 'user';
@@ -12296,6 +12484,7 @@ async function submitNewUser() {
     recording_level: document.getElementById('nu-record').value,
     email: document.getElementById('nu-email').value.trim(),
     invite: document.getElementById('nu-invite').checked,
+    sudo_access: document.getElementById('nu-sudo').checked,
   };
   const res = await fetch('/api/admin/users', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   const d = await res.json().catch(() => ({}));
@@ -13952,6 +14141,8 @@ function onProtoChange() {
   document.getElementById('m-desk-title').textContent = t(serial ? 'ser_options' : 'desk_options');
   document.getElementById('m-desk-help').textContent = t(serial ? 'ser_help' : 'desk_help');
   document.getElementById('m-bmc-box').style.display = web || serial || !(currentUser && currentUser.policy && currentUser.policy.bmc !== false) ? 'none' : '';
+  const mTemp = document.getElementById('m-id').dataset.save === '1';
+  document.getElementById('m-sudo-box').style.display = p === 'SSH' && !mTemp && sudoVisible() ? '' : 'none';
   document.getElementById('m-jump').closest('.field').style.display = serial ? 'none' : '';
   document.getElementById('m-proxy-field').style.display = serial ? 'none' : '';
   document.getElementById('m-monitor-row').style.display = serial || p === 'VNC' ? 'none' : '';

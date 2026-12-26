@@ -1231,9 +1231,10 @@ type gitHealth struct {
 	Status string `json:"status"`
 }
 
-// restartUnits restarts the units (sudo -n when not root and allowed) and checks their
-// health afterwards (systemctl is-active / supervisorctl status).
-func restartUnits(cl *ssh.Client, units []gitUnit) ([]gitHealth, error) {
+// restartUnits restarts the units (sudo -n when not root and allowed, or the
+// connection's stored sudo password when the system facility allows it) and
+// checks their health afterwards (systemctl is-active / supervisorctl status).
+func restartUnits(cl *ssh.Client, userID, connID int, units []gitUnit) ([]gitHealth, error) {
 	var sb strings.Builder
 	sb.WriteString(gitSudoPrelude + `
 one() { printf '%s' "$1" | tr '\n\t\r' '   ' | cut -c1-300; }
@@ -1258,7 +1259,13 @@ one() { printf '%s' "$1" | tr '\n\t\r' '   ' | cut -c1-300; }
 		}
 	}
 	sb.WriteString("echo WRM_DONE\n")
-	out, err := runRemoteScript(cl, sb.String(), "", gitStepTimeout)
+	script, stdin := sb.String(), ""
+	if cfg, pw := sudoForRequest(userID, connID, "system"); cfg != nil && pw != "" && cfg.OSHint != "windows" {
+		wrapped, _ := sudoWrapScript(script, pw)
+		script = wrapped
+		stdin = sudoStdin(pw, "")
+	}
+	out, err := runRemoteScript(cl, script, stdin, gitStepTimeout)
 	if err != nil {
 		return nil, err
 	}

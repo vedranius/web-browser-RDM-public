@@ -234,7 +234,7 @@ type logFoundFile struct {
 // cannot run on this server so the caller can fall back to SFTP.
 func logFastDiscover(ctx context.Context, cl *ssh.Client, c Connection, s logSettings) (monitorRootCache, error) {
 	out := monitorRootCache{Owner: c.UserID, At: time.Now(), Method: "ssh"}
-	metaOut, err := monitorSSHCommand(ctx, cl, logMetaScript)
+	metaOut, err := monitorSSHCommand(ctx, cl, c.ID, logMetaScript)
 	if err != nil && !strings.Contains(metaOut, "##END") {
 		return out, fmt.Errorf("remote commands unavailable: %v", err)
 	}
@@ -329,7 +329,7 @@ func logFastDiscover(ctx context.Context, cl *ssh.Client, c Connection, s logSet
 	}
 	found := []logFoundFile{}
 	if len(scan) > 0 {
-		raw, err := monitorSSHCommand(ctx, cl, logFindScript(scan, s))
+		raw, err := monitorSSHCommand(ctx, cl, c.ID, logFindScript(scan, s))
 		if err != nil && strings.TrimSpace(raw) == "" {
 			if ctx.Err() != nil {
 				out.Warnings = append(out.Warnings, "Log discovery time budget reached; raise it in Log settings or narrow the scan paths")
@@ -389,7 +389,7 @@ func logFastDiscover(ctx context.Context, cl *ssh.Client, c Connection, s logSet
 		one := s
 		one.MaxDepth = 1
 		one.Exclude = nil
-		raw, _ := monitorSSHCommand(ctx, cl, logListScript(dirs, one))
+		raw, _ := monitorSSHCommand(ctx, cl, c.ID, logListScript(dirs, one))
 		known := map[string]bool{}
 		for _, f := range found {
 			known[f.path] = true

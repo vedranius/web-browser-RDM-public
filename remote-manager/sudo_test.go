@@ -1,0 +1,446 @@
+package main
+
+import (
+	"database/sql"
+	"errors"
+	"io"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// ─── validators and pure helpers ───────────────────────────
+
+func TestSudoValidators(t *testing.T) {
+	for _, m := range []string{"", "current", "specific", "none"} {
+		if !validSudoMode(m) {
+			t.Errorf("validSudoMode(%q) = false, want true", m)
+		}
+	}
+	for _, m := range []string{"Current", "CURRENT", "login", "root", "specific ", " current", "off"} {
+		if validSudoMode(m) {
+			t.Errorf("validSudoMode(%q) = true, want false", m)
+		}
+	}
+	for _, h := range []string{"", "linux", "darwin", "freebsd", "windows"} {
+		if !validSudoOSHint(h) {
+			t.Errorf("validSudoOSHint(%q) = false, want true", h)
+		}
+	}
+	for _, h := range []string{"Linux", "LINUX", "mac", "osx", "solaris", "windows "} {
+		if validSudoOSHint(h) {
+			t.Errorf("validSudoOSHint(%q) = true, want false", h)
+		}
+	}
+	for _, f := range sudoFacilities {
+		if !validSudoFacility(f) {
+			t.Errorf("validSudoFacility(%q) = false, want true", f)
+		}
+	}
+	if validSudoFacility("") || validSudoFacility("sudo") || validSudoFacility("AI") {
+		t.Error("unknown facility accepted")
+	}
+	// canonical order, de-duplicated, unknown and empty entries dropped
+	if got := normalizeSudoFacilities("monitoring,ai,scripts,ai,,bogus,system"); got != "ai,scripts,system,monitoring" {
+		t.Errorf("normalizeSudoFacilities = %q, want ai,scripts,system,monitoring", got)
+	}
+	if normalizeSudoFacilities("bogus,,") != "" {
+		t.Error("normalize should drop everything unknown")
+	}
+	if len(splitCSV("")) != 0 {
+		t.Error("splitCSV of empty string should be empty")
+	}
+	if len(splitCSV("ai,scripts,security")) != 3 {
+		t.Error("splitCSV should split on commas")
+	}
+}
+
+func TestSudoWrapAndStdin(t *testing.T) {
+	// no password → the script is passed through untouched
+	script, stdin := sudoWrapScript("echo hi", "")
+	if script != "echo hi" || stdin != "" {
+		t.Errorf("sudoWrapScript with empty pw should pass through, got %q / %q", script, stdin)
+	}
+	// a password wraps the script so sudo reads it from stdin
+	script, stdin = sudoWrapScript("echo hi", "pw")
+	if !strings.HasPrefix(script, "sudo -S -p '' sh -c ") {
+		t.Errorf("wrapped script missing the sudo -S prefix: %q", script)
+	}
+	if !strings.Contains(script, "echo hi") {
+		t.Errorf("wrapped script lost the inner command: %q", script)
+	}
+	if stdin != "pw\n" {
+		t.Errorf("stdin = %q, want the password on its own line", stdin)
+	}
+	if got := sudoStdin("pw", "input"); got != "pw\ninput" {
+		t.Errorf("sudoStdin = %q, want pw\\ninput", got)
+	}
+	if got := sudoStdin("", "input"); got != "input" {
+		t.Errorf("sudoStdin with empty pw should pass through, got %q", got)
+	}
+}
+
+func TestAiUsesSudo(t *testing.T) {
+	cases := []struct {
+		cmd  string
+		want bool
+	}{
+		{"sudo id", true},
+		{"sudo -n true", true},
+		{"sudo systemctl restart nginx", true},
+		{"FOO=bar sudo id", true}, // an assignment is skipped before the command
+		{"echo hi", false},
+		{"id", false},
+		{"echo sudo", false}, // "sudo" as an argument, not a command
+		{"systemctl restart nginx", false},
+	}
+	for _, c := range cases {
+		if got := aiUsesSudo(c.cmd); got != c.want {
+			t.Errorf("aiUsesSudo(%q) = %v, want %v", c.cmd, got, c.want)
+		}
+	}
+}
+
+func TestSudoPromptScan(t *testing.T) {
+	// an undeclared or Windows connection never matches anything
+	if pw, rn := sudoPromptScan("", []byte("[sudo] password for leon:")); pw || rn {
+		t.Error("empty OS hint should match nothing")
+	}
+	if pw, rn := sudoPromptScan("windows", []byte("[sudo] password for leon:")); pw || rn {
+		t.Error("windows should match nothing")
+	}
+	// the shared sudo wording matches every Unix family
+	for _, os := range []string{"linux", "darwin", "freebsd"} {
+		if pw, rn := sudoPromptScan(os, []byte("[sudo] password for leon:")); !pw || rn {
+			t.Errorf("%s: sudo password prompt pw=%v rn=%v, want true/false", os, pw, rn)
+		}
+	}
+	// the polkit banner belongs to Linux only
+	if pw, _ := sudoPromptScan("linux", []byte("==== AUTHENTICATING FOR")); !pw {
+		t.Error("pkexec banner should match linux")
+	}
+	if pw, _ := sudoPromptScan("darwin", []byte("==== AUTHENTICATING FOR")); pw {
+		t.Error("pkexec banner should not match darwin")
+	}
+	if pw, _ := sudoPromptScan("freebsd", []byte("==== AUTHENTICATING FOR")); pw {
+		t.Error("pkexec banner should not match freebsd")
+	}
+	// root-needed errors match any Unix family
+	for _, os := range []string{"linux", "darwin", "freebsd"} {
+		if _, rn := sudoPromptScan(os, []byte("error: you cannot perform this operation unless you are root")); !rn {
+			t.Errorf("%s: root-needed error should match", os)
+		}
+	}
+	// the "a password is required" rule is Linux-only
+	if _, rn := sudoPromptScan("linux", []byte("sudo: a password is required")); !rn {
+		t.Error("linux sudo -n error should match")
+	}
+	if _, rn := sudoPromptScan("freebsd", []byte("sudo: a password is required")); rn {
+		t.Error("the linux-only rule should not match freebsd")
+	}
+	// ordinary output matches nothing
+	if pw, rn := sudoPromptScan("linux", []byte("hello world, nothing special")); pw || rn {
+		t.Error("ordinary output should not match")
+	}
+}
+
+// ─── storage ───────────────────────────────────────────────
+
+func TestSudoConfigStorage(t *testing.T) {
+	srv := httptest.NewServer(newRouter())
+	defer srv.Close()
+	u := newTestUser(t, srv, "sudo-storage", false)
+	connID := u.addConnection("sudo-storage-host", "example.com")
+
+	if _, err := loadSudoConfig(connID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("a connection without sudo settings should give ErrNoRows, got %v", err)
+	}
+
+	enc := encryptValue("sekret")
+	s := &connectionSudo{ConnID: connID, Enabled: true, Mode: "specific", PasswordEnc: enc, Facilities: "ai,scripts", OSHint: "linux"}
+	if err := saveSudoConfig(db, s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := loadSudoConfig(connID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Enabled || got.Mode != "specific" || decryptValue(got.PasswordEnc) != "sekret" || got.Facilities != "ai,scripts" || got.OSHint != "linux" {
+		t.Errorf("round-trip mismatch: %+v", got)
+	}
+	if !sudoHasPassword(got) {
+		t.Error("sudoHasPassword should be true for a stored specific password")
+	}
+
+	// saving again replaces the row (upsert)
+	s2 := &connectionSudo{ConnID: connID, Enabled: false, Mode: "", Facilities: "", OSHint: ""}
+	if err := saveSudoConfig(db, s2); err != nil {
+		t.Fatal(err)
+	}
+	got2, err := loadSudoConfig(connID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got2.Enabled || got2.PasswordEnc != "" || got2.Mode != "" {
+		t.Errorf("upsert did not replace the settings: %+v", got2)
+	}
+
+	// an explicit delete removes the row
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: connID, Enabled: true, Mode: "current", Facilities: "ai"}); err != nil {
+		t.Fatal(err)
+	}
+	deleteSudoConfig(connID)
+	if _, err := loadSudoConfig(connID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("deleteSudoConfig did not remove the row: %v", err)
+	}
+
+	// deleting the connection cascades to its sudo settings
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: connID, Enabled: true, Mode: "current", Facilities: "ai"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`DELETE FROM connections WHERE id=?`, connID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadSudoConfig(connID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("ON DELETE CASCADE did not remove the sudo settings: %v", err)
+	}
+}
+
+// ─── permission ────────────────────────────────────────────
+
+func TestSudoUserMaySudo(t *testing.T) {
+	srv := httptest.NewServer(newRouter())
+	defer srv.Close()
+
+	admin := newTestUser(t, srv, "sudo-may-admin", true)
+	if !userMaySudo(admin.userID) {
+		t.Error("an administrator should always have sudo access")
+	}
+	plain := newTestUser(t, srv, "sudo-may-plain", false)
+	if userMaySudo(plain.userID) {
+		t.Error("a plain account should not have sudo access")
+	}
+	if _, err := db.Exec(`UPDATE users SET sudo_access=1 WHERE id=?`, plain.userID); err != nil {
+		t.Fatal(err)
+	}
+	if !userMaySudo(plain.userID) {
+		t.Error("an account with sudo_access should have sudo access")
+	}
+	if userMaySudo(0) || userMaySudo(999999) {
+		t.Error("an unknown or zero user should not have sudo access")
+	}
+}
+
+// ─── resolution ────────────────────────────────────────────
+
+func TestSudoForRequest(t *testing.T) {
+	srv := httptest.NewServer(newRouter())
+	defer srv.Close()
+	u := newTestUser(t, srv, "sudo-forreq", false)
+	if _, err := db.Exec(`UPDATE users SET sudo_access=1 WHERE id=?`, u.userID); err != nil {
+		t.Fatal(err)
+	}
+	connID := u.addConnection("sudo-forreq-host", "example.com") // login password is testSSHPass
+
+	// no settings → nothing
+	if cfg, pw := sudoForRequest(u.userID, connID, "ai"); cfg != nil || pw != "" {
+		t.Error("a connection without sudo settings should give nothing")
+	}
+	// the facility is not allowed → nothing
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: connID, Enabled: true, Mode: "current", Facilities: "scripts"}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := sudoForRequest(u.userID, connID, "ai"); cfg != nil {
+		t.Error("a facility that is not allowed should give nothing")
+	}
+	// allowed, current mode → the connection's login password
+	if cfg, pw := sudoForRequest(u.userID, connID, "scripts"); cfg == nil || pw != testSSHPass {
+		t.Errorf("current mode should resolve to the login password, got cfg=%v pw=%q", cfg, pw)
+	}
+	// specific mode → the stored password
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: connID, Enabled: true, Mode: "specific", PasswordEnc: encryptValue("spw"), Facilities: "scripts"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, pw := sudoForRequest(u.userID, connID, "scripts"); pw != "spw" {
+		t.Errorf("specific mode should resolve to the stored password, got %q", pw)
+	}
+	// none mode → the settings but no password
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: connID, Enabled: true, Mode: "none", Facilities: "scripts"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg2, pw2 := sudoForRequest(u.userID, connID, "scripts")
+	if cfg2 == nil || pw2 != "" {
+		t.Errorf("none mode should give the settings with an empty password, got cfg=%v pw=%q", cfg2, pw2)
+	}
+	// disabled → nothing
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: connID, Enabled: false, Mode: "current", Facilities: "scripts"}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := sudoForRequest(u.userID, connID, "scripts"); cfg != nil {
+		t.Error("a disabled setting should give nothing")
+	}
+	// a user without sudo access gets nothing even when settings exist
+	plain := newTestUser(t, srv, "sudo-forreq-plain", false)
+	plainConn := plain.addConnection("sudo-forreq-plain-host", "example.com")
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: plainConn, Enabled: true, Mode: "current", Facilities: "scripts"}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := sudoForRequest(plain.userID, plainConn, "scripts"); cfg != nil {
+		t.Error("a user without sudo access should get nothing")
+	}
+}
+
+func TestSudoForBackground(t *testing.T) {
+	srv := httptest.NewServer(newRouter())
+	defer srv.Close()
+	owner := newTestUser(t, srv, "sudo-bg-owner", false)
+	if _, err := db.Exec(`UPDATE users SET sudo_access=1 WHERE id=?`, owner.userID); err != nil {
+		t.Fatal(err)
+	}
+	connID := owner.addConnection("sudo-bg-host", "example.com")
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: connID, Enabled: true, Mode: "current", Facilities: "monitoring"}); err != nil {
+		t.Fatal(err)
+	}
+	// the owner has sudo access → the poller can use it
+	if cfg, pw := sudoForBackground(connID, "monitoring"); cfg == nil || pw != testSSHPass {
+		t.Errorf("background flow for an owner with sudo access should resolve, got cfg=%v pw=%q", cfg, pw)
+	}
+	// the facility is not allowed → nothing
+	if cfg, _ := sudoForBackground(connID, "ai"); cfg != nil {
+		t.Error("a facility that is not allowed should give nothing")
+	}
+	// an owner without sudo access → nothing
+	other := newTestUser(t, srv, "sudo-bg-other", false)
+	otherConn := other.addConnection("sudo-bg-other-host", "example.com")
+	if err := saveSudoConfig(db, &connectionSudo{ConnID: otherConn, Enabled: true, Mode: "current", Facilities: "monitoring"}); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, _ := sudoForBackground(otherConn, "monitoring"); cfg != nil {
+		t.Error("a background flow for an owner without sudo access should give nothing")
+	}
+}
+
+// ─── the HTTP handler ──────────────────────────────────────
+
+type sudoHandlerView struct {
+	Enabled     bool     `json:"enabled"`
+	Mode        string   `json:"mode"`
+	Facilities  []string `json:"facilities"`
+	OSHint      string   `json:"os_hint"`
+	HasPassword bool     `json:"has_password"`
+}
+
+func TestSudoHandler(t *testing.T) {
+	srv := httptest.NewServer(newRouter())
+	defer srv.Close()
+	// step-up must not interfere with these checks; restore whatever was set
+	oldStepUp := getSetting("require_step_up")
+	setSetting("require_step_up", "0")
+	defer setSetting("require_step_up", oldStepUp)
+
+	// a user without sudo access is refused even on a connection they own
+	plain := newTestUser(t, srv, "sudo-h-plain", false)
+	plainConn := plain.addConnection("sudo-h-plain-host", "example.com")
+	pbase := "/api/connections/" + strconv.Itoa(plainConn) + "/sudo"
+	var view sudoHandlerView
+	if code := plain.jsonDo("GET", pbase, nil, &view); code != 403 {
+		t.Errorf("GET sudo without access: %d, want 403", code)
+	}
+	if code := plain.jsonDo("POST", pbase, map[string]interface{}{"enabled": true, "mode": "current", "facilities": []string{"ai"}}, nil); code != 403 {
+		t.Errorf("POST sudo without access: %d, want 403", code)
+	}
+
+	// an administrator has access implicitly
+	admin := newTestUser(t, srv, "sudo-h-admin", true)
+	connID := admin.addConnection("sudo-h-admin-host", "example.com")
+	base := "/api/connections/" + strconv.Itoa(connID) + "/sudo"
+
+	// GET with no settings → an empty view
+	var v sudoHandlerView
+	if code := admin.jsonDo("GET", base, nil, &v); code != 200 {
+		t.Fatalf("GET sudo: %d", code)
+	}
+	if v.Enabled || v.Mode != "" || len(v.Facilities) != 0 || v.HasPassword {
+		t.Errorf("empty settings GET: %+v", v)
+	}
+
+	// validation errors
+	bad := []struct {
+		body map[string]interface{}
+		want string
+	}{
+		{map[string]interface{}{"enabled": true, "mode": "bogus", "facilities": []string{"ai"}}, "mode"},
+		{map[string]interface{}{"enabled": true, "mode": "current", "facilities": []string{"ai"}, "os_hint": "solaris"}, "os"},
+		{map[string]interface{}{"enabled": true, "mode": "current", "facilities": []string{}}, "facility"},
+		{map[string]interface{}{"enabled": true, "mode": "", "facilities": []string{"ai"}}, "mode"},
+		{map[string]interface{}{"enabled": true, "mode": "specific", "facilities": []string{"ai"}}, "password"},
+	}
+	for _, c := range bad {
+		if code := admin.jsonDo("POST", base, c.body, nil); code != 400 {
+			t.Errorf("POST %+v → %d, want 400", c.body, code)
+		}
+	}
+
+	// current mode on a connection that has a login password
+	if code := admin.jsonDo("POST", base, map[string]interface{}{"enabled": true, "mode": "current", "facilities": []string{"ai", "scripts"}}, nil); code != 200 {
+		t.Fatalf("POST current mode: %d", code)
+	}
+	var saved sudoHandlerView
+	if code := admin.jsonDo("GET", base, nil, &saved); code != 200 {
+		t.Fatalf("GET after save: %d", code)
+	}
+	if !saved.Enabled || saved.Mode != "current" || len(saved.Facilities) != 2 || saved.HasPassword {
+		t.Errorf("saved current settings: %+v", saved)
+	}
+
+	// current mode on a connection without a login password is refused
+	noPW, err := db.Exec(`INSERT INTO connections (name, protocol, host, username, auth_method, password, user_id)
+		VALUES (?,?,?,?,?,?,?)`, "sudo-h-nopw", "SSH", "example.com", testSSHUser, "PASSWORD", "", admin.userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	noPWID, _ := noPW.LastInsertId()
+	nbase := "/api/connections/" + strconv.Itoa(int(noPWID)) + "/sudo"
+	if code := admin.jsonDo("POST", nbase, map[string]interface{}{"enabled": true, "mode": "current", "facilities": []string{"ai"}}, nil); code != 400 {
+		t.Errorf("current mode without a login password: %d, want 400", code)
+	}
+
+	// specific mode stores the password; an empty follow-up keeps the stored one
+	if code := admin.jsonDo("POST", base, map[string]interface{}{"enabled": true, "mode": "specific", "password": "leak-check", "facilities": []string{"ai"}}, nil); code != 200 {
+		t.Fatalf("POST specific mode: %d", code)
+	}
+	var specific sudoHandlerView
+	if code := admin.jsonDo("GET", base, nil, &specific); code != 200 {
+		t.Fatalf("GET after specific save: %d", code)
+	}
+	if !specific.Enabled || specific.Mode != "specific" || !specific.HasPassword {
+		t.Errorf("saved specific settings: %+v", specific)
+	}
+	// the stored password must never reach the browser
+	resp := admin.do("GET", base, nil, "")
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if strings.Contains(string(body), "leak-check") {
+		t.Error("GET sudo leaked the specific password")
+	}
+	// an empty password keeps the stored one instead of failing
+	if code := admin.jsonDo("POST", base, map[string]interface{}{"enabled": true, "mode": "specific", "password": "", "facilities": []string{"ai", "monitoring"}}, nil); code != 200 {
+		t.Errorf("specific mode with an empty password should keep the stored one: %d", code)
+	}
+	var kept sudoHandlerView
+	admin.jsonDo("GET", base, nil, &kept)
+	if !kept.HasPassword || len(kept.Facilities) != 2 {
+		t.Errorf("keeping the stored password should keep has_password and the new facilities: %+v", kept)
+	}
+
+	// disabling clears the settings
+	if code := admin.jsonDo("POST", base, map[string]interface{}{"enabled": false}, nil); code != 200 {
+		t.Fatalf("POST disable: %d", code)
+	}
+	var off sudoHandlerView
+	admin.jsonDo("GET", base, nil, &off)
+	if off.Enabled || off.Mode != "" || off.HasPassword || len(off.Facilities) != 0 {
+		t.Errorf("disabled settings should be cleared: %+v", off)
+	}
+}

@@ -145,11 +145,11 @@ func chainNodeInput(checks []chainCheck) string {
 }
 
 // runChainNode runs the server checks of one node over SSH and interprets the answers.
-func runChainNode(ctx context.Context, cl *ssh.Client, checks []chainCheck) (map[string]chainResult, error) {
+func runChainNode(ctx context.Context, cl *ssh.Client, connID int, checks []chainCheck) (map[string]chainResult, error) {
 	input := chainNodeInput(checks)
 	raw := ""
 	if input != "" {
-		out, err := monitorSSHCommandInput(ctx, cl, "sh -c "+shellQuote(chainNodeScript), input)
+		out, err := monitorSSHCommandInput(ctx, cl, connID, "sh -c "+shellQuote(chainNodeScript), input)
 		if err != nil && !strings.Contains(out, "@@now ") {
 			return nil, fmt.Errorf("the checks did not run: %v", err)
 		}

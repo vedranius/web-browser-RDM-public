@@ -1572,7 +1572,7 @@ func (run *gitRun) restartItem(it *gitRunItem) error {
 		return fmt.Errorf("cannot log in to %s: %v", conn.Name, err)
 	}
 	defer cl.Close()
-	health, err := restartUnits(cl, units)
+	health, err := restartUnits(cl, run.UserID, conn.ID, units)
 	run.set(func() { it.Health = health })
 	if err != nil {
 		c.log("restart", "fail", err.Error())

@@ -862,6 +862,26 @@ func (s *aiSession) exec(ctx context.Context, script, stdin string, timeout time
 	return s.execLogin(ctx, script, stdin, timeout)
 }
 
+// aiSudoWrap applies the connection's stored sudo settings to a command the
+// assistant wrote that invokes sudo: the command runs under sudo with the
+// stored password on standard input, so "sudo -n …" succeeds instead of
+// failing at the password. It returns the wrapped script and its stdin, and
+// whether the command was wrapped. Only SSH servers (Windows has no sudo);
+// only when the signed-in account has sudo access, the connection enables the
+// ai facility and a password mode that supplies one. The approval flow is not
+// touched: the line is still checked and approved exactly as before.
+func (s *aiSession) aiSudoWrap(script string) (string, string, bool) {
+	if s.win || !aiUsesSudo(script) {
+		return script, "", false
+	}
+	cfg, pw := sudoForRequest(s.UserID, s.ConnID, "ai")
+	if cfg == nil || pw == "" {
+		return script, "", false
+	}
+	wrapped, stdin := sudoWrapScript(script, pw)
+	return wrapped, stdin, true
+}
+
 // execLogin is exec in the login shell of the account.
 func (s *aiSession) execLogin(ctx context.Context, cmd, stdin string, timeout time.Duration) (string, int, error) {
 	if s.win {
@@ -1495,10 +1515,21 @@ func (s *aiSession) run(ctx context.Context, call aiToolCall, pl *aiPlanned) aiT
 		}
 	} else if pl.Act.Kind == "command" && (pl.Approved || pl.Act.NoShell != "") {
 		// a person decided about the line as it is; it may use what the login shell has
-		out, code, err = s.execLogin(ctx, pl.Script, "", pl.Timeout)
+		script, stdin := pl.Script, ""
+		if wrapped, wstdin, ok := s.aiSudoWrap(pl.Script); ok {
+			script, stdin = wrapped, wstdin
+			s.audit(nil, "ai.sudo_used", map[string]interface{}{"tool": call.Name, "conn": s.ConnID, "facility": "ai"})
+		}
+		out, code, err = s.execLogin(ctx, script, stdin, pl.Timeout)
 	} else if pl.Act.Kind == "command" {
 		// what WRM checked runs in the shell it was checked for
-		out, code, err = s.exec(ctx, shPlain(pl.Script), "", pl.Timeout)
+		plain := shPlain(pl.Script)
+		script, stdin := plain, ""
+		if wrapped, wstdin, ok := s.aiSudoWrap(plain); ok {
+			script, stdin = wrapped, wstdin
+			s.audit(nil, "ai.sudo_used", map[string]interface{}{"tool": call.Name, "conn": s.ConnID, "facility": "ai"})
+		}
+		out, code, err = s.exec(ctx, script, stdin, pl.Timeout)
 	} else {
 		out, code, err = s.exec(ctx, pl.Script, "", pl.Timeout)
 	}
