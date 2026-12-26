@@ -248,7 +248,16 @@ func sshCAInstallOnConnection(connID int, actor *sshCAActor) (sshCAInstallResult
 		return sshCAInstallResult{}, err
 	}
 	defer cl.Close()
-	out, err := runRemoteScript(cl, sshCAInstallScript(), trusted, 2*time.Minute)
+	script, stdin := sshCAInstallScript(), trusted
+	if cfg, pw := sudoForRequest(actor.UserID, c.ID, "security"); cfg != nil && pw != "" && cfg.OSHint != "windows" {
+		// Run the whole script under sudo so its privilege probe sees uid 0 and
+		// leaves $SU empty; the password line is consumed by sudo -S and the CA
+		// key that follows reaches the script's stdin.
+		wrapped, _ := sudoWrapScript(script, pw)
+		script = wrapped
+		stdin = sudoStdin(pw, trusted)
+	}
+	out, err := runRemoteScript(cl, script, stdin, 2*time.Minute)
 	if err != nil {
 		return sshCAInstallResult{}, err
 	}

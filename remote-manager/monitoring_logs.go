@@ -733,7 +733,7 @@ func monitorJournalLogHandler(w http.ResponseWriter, r *http.Request, c Connecti
 		return
 	}
 	defer cl.Close()
-	raw, err := monitorSSHCommand(ctx, cl, strings.Join(args, " "))
+	raw, err := monitorSSHCommand(ctx, cl, c.ID, strings.Join(args, " "))
 	raw = strings.ToValidUTF8(raw, "�")
 	if err != nil && strings.TrimSpace(raw) == "" {
 		jsonError(w, "journalctl failed: "+truncateStr(redactText(err.Error()), 300), 502)

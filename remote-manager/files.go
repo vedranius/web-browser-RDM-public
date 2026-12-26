@@ -922,7 +922,51 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 	if mode&0o1000 != 0 {
 		perm |= os.ModeSticky
 	}
+	// v14.65.0: the file manager is the foundation flow for sudo. Only accounts
+	// with sudo access may use it at all; when the connection stores sudo
+	// settings, they supply the password without a prompt.
 	useSudo := in.Sudo || in.SudoPassword != ""
+	uid, _ := acc.actor()
+	maySudo := userMaySudo(uid)
+	var storedPw string
+	hasStored := false
+	if maySudo && !isFTP(c) {
+		if cfg, err := loadSudoConfig(c.ID); err == nil && cfg.Enabled {
+			hasStored = true
+			storedPw = sudoPassword(cfg, c)
+		}
+	}
+	needSudo403 := func(msg string, needPrompt bool) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]interface{}{"error": msg, "need_sudo": needPrompt})
+	}
+	// retryPlainWithSudo runs the chmod under sudo when the account may use it:
+	// with the connection's stored settings when there are any, otherwise the
+	// transient password the user types (need_sudo prompt), and a clear refusal
+	// when the account has no sudo access.
+	retryPlainWithSudo := func(err error, stored bool) {
+		if !remotePermissionErr(err) {
+			jsonError(w, err.Error(), 500)
+			return
+		}
+		if !maySudo {
+			needSudo403("Your account does not have sudo access; ask an administrator to grant it", false)
+			return
+		}
+		if stored || hasStored {
+			pw := storedPw
+			err2 := chmodWithSudo(c, in.Path, in.Mode, in.Recursive, pw)
+			if err2 != nil {
+				jsonError(w, err2.Error(), 500)
+				return
+			}
+			auditFileOp(r, acc, c, "file.chmod", in.Path, map[string]interface{}{"mode": in.Mode, "recursive": in.Recursive, "sudo": true, "stored": true})
+			jsonOK(w, map[string]interface{}{"ok": true, "status": "ok"})
+			return
+		}
+		needSudo403(err.Error(), true) // the UI prompts for the password and retries with sudo:true
+	}
 	if !useSudo && in.Recursive {
 		if isFTP(c) {
 			jsonError(w, "Recursive permissions need an SSH/SFTP connection", 400)
@@ -934,13 +978,11 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 			return e
 		})
 		if err != nil {
-			if remotePermissionErr(err) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusForbidden)
-				json.NewEncoder(w).Encode(map[string]interface{}{"error": err.Error(), "need_sudo": true})
+			if remotePermissionErr(err) && (maySudo && hasStored) {
+				retryPlainWithSudo(err, true)
 				return
 			}
-			jsonError(w, err.Error(), 500)
+			retryPlainWithSudo(err, false)
 			return
 		}
 		auditFileOp(r, acc, c, "file.chmod", in.Path, map[string]interface{}{"mode": in.Mode, "recursive": true, "sudo": false})
@@ -952,25 +994,23 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "sudo is only available on SSH/SFTP connections", 400)
 			return
 		}
-		flag := ""
-		if in.Recursive {
-			flag = "-R "
+		if !maySudo {
+			jsonError(w, "Your account does not have sudo access; ask an administrator to grant it", 403)
+			return
 		}
-		cmd := "sudo -S -p '' chmod " + flag + in.Mode + " -- " + shellQuote(in.Path)
-		stdin := in.SudoPassword + "\n"
-		if in.SudoPassword == "" {
-			cmd = "sudo -n -p '' chmod " + flag + in.Mode + " -- " + shellQuote(in.Path)
-			stdin = ""
+		// an explicit password wins; otherwise the connection's stored settings supply it
+		pw := in.SudoPassword
+		stored := false
+		if pw == "" && hasStored {
+			pw = storedPw
+			stored = true
 		}
-		err := withSSHClient(c, func(cl *ssh.Client) error {
-			_, e := runRemoteScript(cl, cmd, stdin, 60*time.Second)
-			return e
-		})
+		err := chmodWithSudo(c, in.Path, in.Mode, in.Recursive, pw)
 		if err != nil {
 			jsonError(w, err.Error(), 500)
 			return
 		}
-		auditFileOp(r, acc, c, "file.chmod", in.Path, map[string]interface{}{"mode": in.Mode, "recursive": in.Recursive, "sudo": true})
+		auditFileOp(r, acc, c, "file.chmod", in.Path, map[string]interface{}{"mode": in.Mode, "recursive": in.Recursive, "sudo": true, "stored": stored})
 		jsonOK(w, map[string]interface{}{"ok": true, "status": "ok"})
 		return
 	}
@@ -980,17 +1020,35 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 		return errors.New("changing permissions is not supported on FTP connections")
 	})
 	if err != nil {
-		if remotePermissionErr(err) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			json.NewEncoder(w).Encode(map[string]interface{}{"error": err.Error(), "need_sudo": true})
+		if remotePermissionErr(err) && maySudo && hasStored {
+			retryPlainWithSudo(err, true)
 			return
 		}
-		jsonError(w, err.Error(), 500)
+		retryPlainWithSudo(err, false)
 		return
 	}
 	auditFileOp(r, acc, c, "file.chmod", in.Path, map[string]interface{}{"mode": in.Mode, "recursive": in.Recursive, "sudo": false})
 	jsonOK(w, map[string]interface{}{"ok": true, "status": "ok"})
+}
+
+// chmodWithSudo changes permissions under sudo: with a password it feeds it to
+// sudo on standard input, without one it uses passwordless sudo. The mode is
+// validated octal digits by the caller and the path is quoted.
+func chmodWithSudo(c Connection, path, mode string, recursive bool, pw string) error {
+	flag := ""
+	if recursive {
+		flag = "-R "
+	}
+	cmd := "sudo -n -p '' chmod " + flag + mode + " -- " + shellQuote(path)
+	stdin := ""
+	if pw != "" {
+		cmd = "sudo -S -p '' chmod " + flag + mode + " -- " + shellQuote(path)
+		stdin = pw + "\n"
+	}
+	return withSSHClient(c, func(cl *ssh.Client) error {
+		_, e := runRemoteScript(cl, cmd, stdin, 60*time.Second)
+		return e
+	})
 }
 
 func deleteRemoteHandler(w http.ResponseWriter, r *http.Request) {

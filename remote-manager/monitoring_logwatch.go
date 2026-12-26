@@ -214,7 +214,7 @@ func collectMonitorLogWatches(ctx context.Context, cl *ssh.Client, c Connection,
 	}
 	runCtx, cancel := context.WithTimeout(ctx, 40*time.Second)
 	defer cancel()
-	out, _ := monitorSSHCommandInput(runCtx, cl, monitorLogWatchScript, input.String())
+	out, _ := monitorSSHCommandInput(runCtx, cl, c.ID, monitorLogWatchScript, input.String())
 	res := parseMonitorLogWatch(out, len(watches))
 	now := time.Now().UTC()
 	for i, w := range watches {
@@ -258,7 +258,7 @@ func collectMonitorLogWatches(ctx context.Context, cl *ssh.Client, c Connection,
 // monitorSSHExtras runs the checks and log alerts over the poll's SSH client.
 func monitorSSHExtras(ctx context.Context, cl *ssh.Client, c Connection, cfg monitorConfig, s *monitorSample) {
 	if len(cfg.Services) > 0 {
-		collectMonitorServices(ctx, cl, cfg, s)
+		collectMonitorServices(ctx, cl, c.ID, cfg, s)
 	}
 	if len(cfg.LogWatches) > 0 {
 		collectMonitorLogWatches(ctx, cl, c, cfg.LogWatches, s)
