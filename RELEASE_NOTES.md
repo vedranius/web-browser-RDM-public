@@ -1,14 +1,34 @@
-## Web Remote Manager PRO v14.63.4 - the Share dialog as a tree
+## Web Remote Manager PRO v14.65.0 - sudo access, stored per connection
 
-### Changed
+### Added
 
-- **Share dialog:** folders and connections are one tree, sorted by name. Open the folder you need and choose all of it, a subfolder or single connections (#209).
+- **Sudo access.** An administrator can give an account the *sudo access* permission; administrators always have it. On connections an account owns, the connection dialog then shows a **Sudo** box where the account stores a sudo password — the connection's login password, a specific one encrypted on the server, or none — and chooses which facilities may use it: AI assistant commands, the terminal (which answers the server's password prompt for you), security checks, software installations, system changes and monitoring checks.
+- **The operating system family** (Linux, macOS, FreeBSD, Windows, or Auto) tells the terminal helper which password prompts to answer, so it never types into a prompt that belongs to another system; on Windows sudo is never used.
+- The file manager uses the stored data for privileged file operations, like `chmod` on a file the user does not own.
+- Sudo settings travel with a connection in exports and imports: the specific password only in an export that carries secrets for a connection that is not locked, and an import restores them only for an importer that has sudo access.
+- Help article *Sudo access* in English and Croatian.
 
 ### Fixed
 
-- Notices that a recording passed its size limit once more reach the audit log in their order.
+- A stop that runs over its time limit is always written to the log. When the last steps ended at once while the first ones were stuck, the line was sometimes missing.
 
 ### Upgrade
+
+Use WRM's update action or replace the executable/container with the matching [v14.65.0](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.65.0) download. The database gains one table and one column at the first start, both additive; the previous version still starts on it. The new permission is off for everyone except administrators until an administrator turns it on, and nothing changes on a server until its sudo box is filled in.
+
+[Full changelog](CHANGELOG.md)
+
+## Included from v14.63.4 - the Share dialog as a tree
+
+#### Changed
+
+- **Share dialog:** folders and connections are one tree, sorted by name. Open the folder you need and choose all of it, a subfolder or single connections (#209).
+
+#### Fixed
+
+- Notices that a recording passed its size limit once more reach the audit log in their order.
+
+#### Upgrade
 
 Use WRM's update action or replace the executable/container with the matching [v14.63.4](https://github.com/vedranius/web-browser-RDM-public/releases/tag/v14.63.4) download. No database change and no new settings. **With LDAP and a version before v14.63.3, read [UPGRADING](docs/UPGRADING.md) first:** groups outside the group base no longer count.
 

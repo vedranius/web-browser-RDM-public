@@ -1,8 +1,23 @@
-## [Unreleased]
+## [14.65.0] - 2026-12-26
+
+Sudo access, stored per connection and granted per account.
+
+### Added
+
+- **Sudo access.** An administrator can give an account the *sudo access* permission (Users → 🔑 Sudo access, or the field when creating or editing the account); administrators always have it. On connections an account owns, the connection dialog then shows a **Sudo** box:
+  - **Sudo password:** the connection's *current password* (login+password connections), a *specific password* encrypted at rest and never sent to the browser, or *no password* for servers whose sudo does not ask (`NOPASSWD`).
+  - **Facilities that may use sudo**, each on or off: AI assistant commands, the terminal (answers the server's sudo prompt with the stored password), security checks (the WRM SSH CA helper), software installations (systemd units during a Git workspace install), system changes (service restarts after a Git deploy) and monitoring checks.
+  - **Operating system family** (Linux, macOS, FreeBSD, Windows, or Auto): the terminal helper answers only the prompts of the chosen family and never guesses on another one; on Windows sudo is never used.
+  The file manager uses the stored data for privileged file operations (like `chmod` on a file the user does not own) while sudo is on. The server re-checks the permission on every request, audits every change and every use, and the specific password leaves the server only in an export that carries secrets for a connection that is not locked at that moment; an import restores sudo settings only for an importer that has sudo access and skips invalid ones.
+- Help article *Sudo access* in English and Croatian, and a `sudo` flag in the session payload the UI reads.
 
 ### Fixed
 
 - A stop that runs over its time limit is always written to the log. When the last steps ended at once while the first ones were stuck, the line was sometimes missing.
+
+### Database
+
+- New table `connection_sudo` (one row per connection, removed with the connection) and new column `users.sudo_access`. Additive only; the previous version still starts on the new database.
 
 ## [14.63.4] - 2026-12-25
 
