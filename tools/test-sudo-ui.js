@@ -42,6 +42,8 @@ test('sudo access in the connection dialog', {skip: !url && 'WRM_URL not set', t
       await fetch('/api/auth/login', {method: 'POST', headers: h, body: JSON.stringify({username: u, password: p})});
       await fetch('/api/auth/step-up', {method: 'POST', headers: h, body: JSON.stringify({password: p})});
       localStorage.setItem('wrm_lang', l);
+      // The post-upgrade safety notice opens for admins and would cover the dialog; mark it as handled.
+      localStorage.setItem('wrm-safety-later', String(Date.now()));
     }, [user, pass, lang]);
     await page.goto(url);
     await page.waitForFunction(() => typeof currentUser !== 'undefined' && currentUser);
