@@ -114,6 +114,15 @@ func monitorSSHCommand(ctx context.Context, cl *ssh.Client, cmd string) (string,
 	return monitorSSHCommandInput(ctx, cl, cmd, "")
 }
 
+// monitorSSHScript runs one of WRM's reading scripts with the sudo helpers in
+// front of it (sudo_grant.go). It goes through sh, whatever the login shell is.
+// g may be nil: everything then runs as the login user.
+func monitorSSHScript(ctx context.Context, cl *ssh.Client, g *sudoGrant, script, input string) (string, error) {
+	helpers, sudoLine := sudoHelpers(cl, g)
+	arg, in := fitRemoteScript(helpers+script, sudoLine+input)
+	return monitorSSHCommandInput(ctx, cl, "sh -c "+shellQuote(arg), in)
+}
+
 // monitorSSHCommandInput runs cmd with input on its standard input, so text a
 // user typed (a search pattern) reaches the remote shell as data and never as
 // part of the command line.
@@ -195,7 +204,13 @@ func collectMonitor(ctx context.Context, c Connection, cfg monitorConfig) monito
 		if cfg.TLS == "psk-helper" {
 			host, port, _ := net.SplitHostPort(cfg.Address)
 			cmd := "zabbix_get -s " + shellQuote(host) + " -p " + shellQuote(port) + " -t 5 --tls-connect psk --tls-psk-identity " + shellQuote(cfg.PSKIdentity) + " --tls-psk-file " + shellQuote(cfg.PSKFile) + " -k " + shellQuote(key)
-			out, e := monitorSSHCommand(qctx, cl, cmd)
+			var out string
+			var e error
+			if cfg.PSKFile != "" {
+				out, e = monitorSSHScript(qctx, cl, sudoFor(nil, c.UserID, c.ID, "monitoring"), "wrm_as "+shellQuote(cfg.PSKFile)+" "+cmd, "")
+			} else {
+				out, e = monitorSSHCommand(qctx, cl, cmd)
+			}
 			if e != nil {
 				return "", fmt.Errorf("remote zabbix_get failed; check installed helper, PSK file permissions, agent allowlist and TLS identity")
 			}

@@ -862,6 +862,41 @@ func (s *aiSession) exec(ctx context.Context, script, stdin string, timeout time
 	return s.execLogin(ctx, script, stdin, timeout)
 }
 
+// aiSudoSignIn signs sudo in with the connection's stored password for a command
+// line that calls sudo, and returns the script and its input. The line runs as
+// the login user; only what it puts behind sudo runs as root. It is used only for
+// a line a person approved, and only when the signed-in person owns the
+// connection and the ai facility is on (sudoFor).
+func (s *aiSession) aiSudoSignIn(line string) (string, string, bool) {
+	if s.win || !aiUsesSudo(line) {
+		return line, "", false
+	}
+	g := sudoFor(nil, s.UserID, s.ConnID, "ai")
+	if g == nil || g.pw == "" {
+		return line, "", false
+	}
+	cl, err := s.sshClient()
+	if err != nil || !g.check(cl) {
+		return line, "", false
+	}
+	script, stdin := g.signedInScript(line)
+	return script, stdin, true
+}
+
+// aiSudoNotice is what the approval card says about a line that calls sudo.
+func (s *aiSession) aiSudoNotice(line string) string {
+	if s.win || !aiUsesSudo(line) {
+		return ""
+	}
+	note := "Runs as root: the part of this command behind sudo."
+	c := s.conn
+	if cfg, err := loadSudoConfig(s.ConnID); err == nil && cfg.Enabled && sudoStoresPassword(cfg.Mode) &&
+		sudoFacilityAllowed(cfg, "ai") && c.UserID == s.UserID && userMaySudo(s.UserID) {
+		note += " WRM signs sudo in with the connection's stored password."
+	}
+	return note
+}
+
 // execLogin is exec in the login shell of the account.
 func (s *aiSession) execLogin(ctx context.Context, cmd, stdin string, timeout time.Duration) (string, int, error) {
 	if s.win {
@@ -1495,7 +1530,16 @@ func (s *aiSession) run(ctx context.Context, call aiToolCall, pl *aiPlanned) aiT
 		}
 	} else if pl.Act.Kind == "command" && (pl.Approved || pl.Act.NoShell != "") {
 		// a person decided about the line as it is; it may use what the login shell has
-		out, code, err = s.execLogin(ctx, pl.Script, "", pl.Timeout)
+		signedIn := false
+		if pl.Approved {
+			if script, stdin, ok := s.aiSudoSignIn(pl.Script); ok {
+				signedIn = true
+				out, code, err = s.exec(ctx, script, stdin, pl.Timeout)
+			}
+		}
+		if !signedIn {
+			out, code, err = s.execLogin(ctx, pl.Script, "", pl.Timeout)
+		}
 	} else if pl.Act.Kind == "command" {
 		// what WRM checked runs in the shell it was checked for
 		out, code, err = s.exec(ctx, shPlain(pl.Script), "", pl.Timeout)
@@ -1585,6 +1629,11 @@ func (s *aiSession) run(ctx context.Context, call aiToolCall, pl *aiPlanned) aiT
 // requestApproval publishes a pending approval and waits for the user's decision.
 func (s *aiSession) requestApproval(ctx context.Context, call aiToolCall, pl *aiPlanned, reason, why string) aiApprovalResult {
 	timeout := aiApprovalTimeout()
+	if pl.Act.Kind == "command" && pl.Host == nil && !pl.Transfer && !pl.Write {
+		if note := s.aiSudoNotice(pl.Script); note != "" {
+			why = strings.TrimSpace(note + " " + why)
+		}
+	}
 	a := &aiApproval{ID: randomToken(8), CallID: call.ID, Tool: call.Name, Reason: redactText(truncateStr(reason, 500)), Why: why,
 		Created: time.Now(), Expires: time.Now().Add(timeout), Rule: pl.Rule, Risk: aiApprovalRisk(pl), Editable: aiPlanEditable(pl),
 		ch: make(chan aiApprovalResult, 1)}

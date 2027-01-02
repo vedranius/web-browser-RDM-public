@@ -923,6 +923,52 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 		perm |= os.ModeSticky
 	}
 	useSudo := in.Sudo || in.SudoPassword != ""
+	// The connection's stored sudo settings (owner only, sudo_grant.go) save the
+	// prompt. A password the person typed always wins and needs no permission:
+	// it is their own.
+	stored := func() *sudoGrant {
+		uid, _ := acc.actor()
+		if in.SudoPassword != "" || isFTP(c) {
+			return nil
+		}
+		return sudoFor(r, uid, c.ID, sudoFiles)
+	}
+	// withStored runs the chmod with the stored settings when there are any, and
+	// reports whether it answered the request.
+	withStored := func() bool {
+		g := stored()
+		if g == nil {
+			return false
+		}
+		ran := false
+		err := withSSHClient(c, func(cl *ssh.Client) error {
+			if !g.check(cl) {
+				return nil
+			}
+			ran = true
+			return chmodAsRoot(cl, g, in.Path, in.Mode, in.Recursive)
+		})
+		if err != nil {
+			jsonError(w, err.Error(), 500)
+			return true
+		}
+		if !ran {
+			return false
+		}
+		auditFileOp(r, acc, c, "file.chmod", in.Path, map[string]interface{}{"mode": in.Mode, "recursive": in.Recursive, "sudo": true, "stored": true})
+		jsonOK(w, map[string]interface{}{"ok": true, "status": "ok"})
+		return true
+	}
+	// askSudo answers a refused chmod: with the stored settings, else by asking
+	// the browser for a password.
+	askSudo := func(err error) {
+		if withStored() {
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		json.NewEncoder(w).Encode(map[string]interface{}{"error": err.Error(), "need_sudo": true})
+	}
 	if !useSudo && in.Recursive {
 		if isFTP(c) {
 			jsonError(w, "Recursive permissions need an SSH/SFTP connection", 400)
@@ -935,9 +981,7 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 		})
 		if err != nil {
 			if remotePermissionErr(err) {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusForbidden)
-				json.NewEncoder(w).Encode(map[string]interface{}{"error": err.Error(), "need_sudo": true})
+				askSudo(err)
 				return
 			}
 			jsonError(w, err.Error(), 500)
@@ -950,6 +994,9 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 	if useSudo {
 		if isFTP(c) {
 			jsonError(w, "sudo is only available on SSH/SFTP connections", 400)
+			return
+		}
+		if withStored() {
 			return
 		}
 		flag := ""
@@ -981,9 +1028,7 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		if remotePermissionErr(err) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusForbidden)
-			json.NewEncoder(w).Encode(map[string]interface{}{"error": err.Error(), "need_sudo": true})
+			askSudo(err)
 			return
 		}
 		jsonError(w, err.Error(), 500)
@@ -991,6 +1036,22 @@ func chmodRemoteHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	auditFileOp(r, acc, c, "file.chmod", in.Path, map[string]interface{}{"mode": in.Mode, "recursive": in.Recursive, "sudo": false})
 	jsonOK(w, map[string]interface{}{"ok": true, "status": "ok"})
+}
+
+// chmodAsRoot changes permissions with a connection's stored sudo settings. The
+// mode is validated octal digits and the path is quoted.
+func chmodAsRoot(cl *ssh.Client, g *sudoGrant, path, mode string, recursive bool) error {
+	flag := ""
+	if recursive {
+		flag = "-R "
+	}
+	cmd := "chmod " + flag + mode + " -- " + shellQuote(path)
+	if g.pw == "" {
+		cmd = "sudo -n " + cmd
+	}
+	script, line := g.rootScript(cmd)
+	_, err := runRemoteScript(cl, script, line, 60*time.Second)
+	return err
 }
 
 func deleteRemoteHandler(w http.ResponseWriter, r *http.Request) {

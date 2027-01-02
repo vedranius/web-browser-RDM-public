@@ -160,8 +160,24 @@ func TestRuntimeUnitLimitIsUnverified(t *testing.T) {
 		d.Units = append(d.Units, gitUnit{Kind: "systemd", Name: fmt.Sprintf("demo-%d.service", i)})
 	}
 	checkGitFunctionality(cl, in, nil, "ok", &d)
-	if d.Functionality.State != "unknown" || !strings.Contains(strings.Join(d.Functionality.Warnings, " "), "limit reached") {
+	// The reached unit limit must be reported as unverified, with a warning, and
+	// the overall state must not claim healthy. A loaded test host can fail its
+	// own disk or memory check, which legitimately makes the aggregate state
+	// "failed", so the guarantee under test is the runtime check itself.
+	if d.Functionality.State == "healthy" {
 		t.Fatalf("partial check reported healthy: %+v", d.Functionality)
+	}
+	var limit *gitRuntimeCheck
+	for i := range d.Functionality.Checks {
+		if d.Functionality.Checks[i].Kind == "runtime" {
+			limit = &d.Functionality.Checks[i]
+		}
+	}
+	if limit == nil || limit.State != "unknown" || !strings.Contains(limit.Status, "limit reached") {
+		t.Fatalf("reached unit limit not reported unverified: %+v", d.Functionality)
+	}
+	if !strings.Contains(strings.Join(d.Functionality.Warnings, " "), "limit reached") {
+		t.Fatalf("no warning for the reached unit limit: %+v", d.Functionality)
 	}
 }
 
@@ -225,8 +241,24 @@ func TestUnsupportedRuntimeNamesRemainUnverified(t *testing.T) {
 	defer cl.Close()
 	d := gitInstallData{Units: []gitUnit{{Kind: "systemd", Name: "demo.service"}, {Kind: "systemd", Name: `demo\x20worker.service`}}}
 	checkGitFunctionality(cl, in, nil, "ok", &d)
-	if d.Functionality.State != "unknown" || !strings.Contains(strings.Join(d.Functionality.Warnings, " "), "Unsupported") {
+	// The unsupported unit must be reported as unverified, with a warning, and
+	// the overall state must not claim healthy. A loaded test host can fail its
+	// own disk or memory check, which legitimately makes the aggregate state
+	// "failed", so the guarantee under test is the runtime check itself.
+	if d.Functionality.State == "healthy" {
+		t.Fatalf("unsupported unit reported healthy: %+v", d.Functionality)
+	}
+	var unsupported *gitRuntimeCheck
+	for i := range d.Functionality.Checks {
+		if d.Functionality.Checks[i].Kind == "runtime" {
+			unsupported = &d.Functionality.Checks[i]
+		}
+	}
+	if unsupported == nil || unsupported.State != "unknown" || !strings.Contains(unsupported.Status, "Unsupported") {
 		t.Fatalf("unsupported unit hidden: %+v", d.Functionality)
+	}
+	if !strings.Contains(strings.Join(d.Functionality.Warnings, " "), "Unsupported") {
+		t.Fatalf("no warning for the unsupported unit: %+v", d.Functionality)
 	}
 	bin := t.TempDir()
 	writeFile(t, bin+"/supervisorctl", "#!/bin/sh\nprintf 'demo:worker_00 RUNNING pid 100\\ndemo:worker_é RUNNING pid 101\\n'\n")
@@ -234,8 +266,24 @@ func TestUnsupportedRuntimeNamesRemainUnverified(t *testing.T) {
 	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
 	checkGitServerHealth(e.u.userID, e.conn, cl)
 	list := loadGitServerHealth(e.u.userID)
-	if len(list) != 1 || list[0].State != "unknown" {
-		t.Fatalf("unsupported worker inventory hidden: %+v", list)
+	if len(list) != 1 {
+		t.Fatalf("worker inventory missing: %+v", list)
+	}
+	// The unsupported worker name must surface as unverified, not be dropped, and
+	// the overall state must not claim healthy. For the same reason as above, a
+	// loaded test host can fail its own disk or memory check, so the guarantee
+	// under test is the inventory check itself.
+	if list[0].State == "healthy" {
+		t.Fatalf("unsupported worker reported healthy: %+v", list[0])
+	}
+	var worker *gitRuntimeCheck
+	for i := range list[0].Checks {
+		if strings.Contains(list[0].Checks[i].Status, "Unsupported worker name") {
+			worker = &list[0].Checks[i]
+		}
+	}
+	if worker == nil || worker.State != "unknown" {
+		t.Fatalf("unsupported worker inventory hidden: %+v", list[0])
 	}
 }
 

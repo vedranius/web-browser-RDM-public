@@ -254,6 +254,26 @@ func sshHandler(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// ── sudo "needs root" hint (v14.65.0) ──
+	// The terminal never answers a password prompt and never receives the stored
+	// sudo password: a program on the server must not be able to make WRM type it.
+	// The output is only scanned for errors that say a command needs root, so the
+	// user gets one hint. Consoles and serial ports never take part.
+	var sudoOS string
+	if console == "" && !serial && actorID == c.UserID && userMaySudo(actorID) {
+		if cfg, err := loadSudoConfig(c.ID); err == nil && cfg.Enabled && sudoFacilityAllowed(cfg, "scripts") {
+			// With Auto the OS family is read from the server (no sudo, no user
+			// input); the stored setting stays Auto.
+			detected, locale, derr := terminalSudoOS(cfg.OSHint, func() (string, string, error) { return detectSudoSystem(sshCl) })
+			if derr != nil {
+				log.Printf("[sudo] detect OS family on connect conn=%d: %v", c.ID, derr)
+			} else if cfg.OSHint == "" {
+				log.Printf("[sudo] detect OS family on connect conn=%d os=%q locale=%q", c.ID, detected, locale)
+			}
+			sudoOS = detected
+		}
+	}
+
 	// ── WebSocket reader ──
 	stdinCh := make(chan []byte, 1024)
 	broadcasting := false
@@ -368,6 +388,28 @@ func sshHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	sendCtl(map[string]interface{}{"type": "status", "state": "connected", "host": c.Host, "recording": recorded, "session_id": ta.ID, "console": firstNonEmpty(console, map[bool]string{true: "serial"}[serial])})
 
+	// ── sudo "needs root" scan (stdout pump only) ──
+	// Keeps the tail of the previous output so an error split across reads is
+	// still recognised. The hint is shown once per session.
+	var sudoScanTail []byte
+	var sudoHinted bool
+	scanForSudo := func(chunk []byte) {
+		combined := make([]byte, 0, len(sudoScanTail)+len(chunk))
+		combined = append(combined, sudoScanTail...)
+		combined = append(combined, chunk...)
+		if root := sudoPromptScan(sudoOS, combined); root && !sudoHinted {
+			sudoHinted = true
+			printTerm("\r\n\x1b[33m[sudo] This output says a command needs root. WRM never types a password into the terminal: run it again with sudo and type your password.\x1b[0m\r\n")
+			auditLogRef(r, actorID, actorName, "terminal.sudo_hint", c.Name,
+				map[string]interface{}{"os": sudoOS}, auditRef{ConnID: c.ID, SessionID: int(ta.ID)})
+		}
+		if len(combined) > sudoScanCarry {
+			sudoScanTail = append(sudoScanTail[:0], combined[len(combined)-sudoScanCarry:]...)
+		} else {
+			sudoScanTail = append(sudoScanTail[:0], combined...)
+		}
+	}
+
 	// ── Output pump ──
 	var lastOutput atomic.Int64 // unix nanoseconds of the last output (run on connect waits for a quiet prompt)
 	outDone := make(chan struct{})
@@ -390,6 +432,9 @@ func sshHandler(w http.ResponseWriter, r *http.Request) {
 			n, err := src.Read(buf)
 			if n > 0 {
 				lastOutput.Store(time.Now().UnixNano())
+				if signal != nil && sudoOS != "" {
+					scanForSudo(buf[:n])
+				}
 				ta.output(buf[:n])
 				if writeWS(websocket.BinaryMessage, buf[:n]) != nil {
 					finish()

@@ -248,7 +248,14 @@ func sshCAInstallOnConnection(connID int, actor *sshCAActor) (sshCAInstallResult
 		return sshCAInstallResult{}, err
 	}
 	defer cl.Close()
-	out, err := runRemoteScript(cl, sshCAInstallScript(), trusted, 2*time.Minute)
+	script, stdin := sshCAInstallScript(), trusted
+	if g := sudoFor(nil, actor.UserID, c.ID, "security"); g.check(cl) {
+		// The whole helper runs as root, so its privilege probe sees uid 0; the CA
+		// key follows the password line on its input and stays the script's.
+		wrapped, line := g.rootScript(script)
+		script, stdin = wrapped, line+trusted
+	}
+	out, err := runRemoteScript(cl, script, stdin, 2*time.Minute)
 	if err != nil {
 		return sshCAInstallResult{}, err
 	}

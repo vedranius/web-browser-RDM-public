@@ -86,20 +86,21 @@ type Connection struct {
 	Options    map[string]string `json:"options,omitempty"` // RDP/VNC/Telnet options (nil = unchanged)
 	UserID     int               `json:"-"`
 	// KEY_REF logs in with a key of the key store, CREDENTIAL with a vault credential.
-	KeyID         *int        `json:"key_id,omitempty"`
-	CredentialID  *int        `json:"credential_id,omitempty"`
-	Tags          []string    `json:"tags,omitempty"`           // nil = unchanged (PUT)
-	BMC           *bmcConfig  `json:"bmc,omitempty"`            // out-of-band management; nil = unchanged (PUT)
-	Notes         *string     `json:"notes,omitempty"`          // runbook; nil = unchanged (PUT)
-	Temporary     *bool       `json:"temporary,omitempty"`      // quick connection; PUT false saves it
-	KeyRef        string      `json:"key_ref,omitempty"`        // export / import: name of the key
-	CredentialRef string      `json:"credential_ref,omitempty"` // export / import: name of the credential
-	ProxyRef      string      `json:"proxy_ref,omitempty"`      // export / import: name of the proxy
-	authErr       string      // why the key or credential cannot be used (set by resolveConnectionAuth)
-	keyCert       string      // SSH user certificate of a stored key (after resolving, ssh_cert.go)
-	usedKeyID     int         // stored key the connection logs in with (after resolving)
-	usedCredID    int         // vault credential it logs in with (after resolving)
-	caActor       *sshCAActor // acting WRM user for WRM_CA certificates (ssh_ca.go)
+	KeyID         *int                  `json:"key_id,omitempty"`
+	CredentialID  *int                  `json:"credential_id,omitempty"`
+	Tags          []string              `json:"tags,omitempty"`           // nil = unchanged (PUT)
+	BMC           *bmcConfig            `json:"bmc,omitempty"`            // out-of-band management; nil = unchanged (PUT)
+	Notes         *string               `json:"notes,omitempty"`          // runbook; nil = unchanged (PUT)
+	Temporary     *bool                 `json:"temporary,omitempty"`      // quick connection; PUT false saves it
+	KeyRef        string                `json:"key_ref,omitempty"`        // export / import: name of the key
+	CredentialRef string                `json:"credential_ref,omitempty"` // export / import: name of the credential
+	ProxyRef      string                `json:"proxy_ref,omitempty"`      // export / import: name of the proxy
+	Sudo          *connectionSudoExport `json:"sudo,omitempty"`           // export / import: sudo settings (password only with secrets)
+	authErr       string                // why the key or credential cannot be used (set by resolveConnectionAuth)
+	keyCert       string                // SSH user certificate of a stored key (after resolving, ssh_cert.go)
+	usedKeyID     int                   // stored key the connection logs in with (after resolving)
+	usedCredID    int                   // vault credential it logs in with (after resolving)
+	caActor       *sshCAActor           // acting WRM user for WRM_CA certificates (ssh_ca.go)
 	// JumpID / ProxyID hold the effective route (folder defaults applied). The stored
 	// choice: nil = as the folder, -1 = none, > 0 = this one (see applyFolderDefaults).
 	jumpRaw, proxyRaw           *int
@@ -1901,6 +1902,19 @@ func createSchema() {
 		proxy_id INTEGER DEFAULT NULL,
 		PRIMARY KEY (user_id, name))`,
 		"user_id", "name", "proxy_id")
+	// v14.65.0: per-connection sudo access (sudo.go). The specific password is encrypted
+	// at rest and never sent to the browser; every use re-checks the user's sudo permission.
+	ensureTable("connection_sudo", `CREATE TABLE IF NOT EXISTS connection_sudo (
+		 conn_id INTEGER NOT NULL UNIQUE REFERENCES connections(id) ON DELETE CASCADE,
+		 enabled INTEGER NOT NULL DEFAULT 0,
+		 mode TEXT NOT NULL DEFAULT '',
+		 password TEXT NOT NULL DEFAULT '',
+		 facilities TEXT NOT NULL DEFAULT '',
+		 os_hint TEXT NOT NULL DEFAULT '',
+		 updated_at TEXT NOT NULL DEFAULT '',
+		 target TEXT NOT NULL DEFAULT '',
+		 blocked TEXT NOT NULL DEFAULT '')`,
+		"conn_id", "enabled", "mode", "password", "facilities", "os_hint", "updated_at")
 
 	// Safe migrations (columns added over time)
 	for _, m := range []string{
@@ -1982,6 +1996,10 @@ func createSchema() {
 		`ALTER TABLE terminal_sessions ADD COLUMN grant_id INTEGER NOT NULL DEFAULT 0`,
 		`ALTER TABLE terminal_sessions ADD COLUMN node TEXT NOT NULL DEFAULT ''`, // v14.57.0: the node it runs on
 		`ALTER TABLE scim_clients ADD COLUMN provider_id INTEGER DEFAULT NULL`,   // v14.58.0: the provider its accounts sign in at (scimBindProviders)
+		// v14.65.0: per-user sudo access permission (sudo.go); administrators always have it
+		`ALTER TABLE users ADD COLUMN sudo_access INTEGER NOT NULL DEFAULT 0`,
+		`ALTER TABLE connection_sudo ADD COLUMN target TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE connection_sudo ADD COLUMN blocked TEXT NOT NULL DEFAULT ''`,
 	} {
 		if _, err := db.Exec(m); err != nil && !strings.Contains(err.Error(), "duplicate column") {
 			log.Printf("Migration warning: %v", err)
@@ -2576,6 +2594,7 @@ func changedOptions(protocol string, was, is map[string]string) []string {
 // deleteConnectionRows removes the per-connection rows that are not covered by a
 // foreign key. The connection row itself is deleted by the caller after the owner check.
 func deleteConnectionRows(connID int) {
+	deleteSudoConfig(connID)
 	for _, q := range []string{
 		`DELETE FROM connection_tunnels WHERE conn_id=?`,
 		`DELETE FROM connection_fields WHERE conn_id=?`,
@@ -2808,6 +2827,10 @@ func apiConnectionByIDHandler(w http.ResponseWriter, r *http.Request) {
 			unchanged(w, "change a connection", err)
 			return
 		}
+		if slices.Contains(changed, "password") {
+			sudoUnblock(id)
+		}
+		sudoRecheck(r, userID, userID) // this connection, and those that go through it
 		if c.Options != nil {
 			if oldPin, newPin := cur.Options["winrm_pin"], c.Options["winrm_pin"]; newPin != oldPin {
 				auditWinrmPin(r, userID, c.Name, id, oldPin, newPin)
@@ -2861,6 +2884,8 @@ func apiConnectionByIDHandler(w http.ResponseWriter, r *http.Request) {
 		winrmCertHandler(w, r, userID, id)
 	case action == "secret":
 		connectionSecretHandler(w, r, userID, cur)
+	case action == "sudo":
+		connectionSudoHandler(w, r, userID, cur)
 	case action == "name-from-hostname":
 		connectionNameFromHostnameHandler(w, r, userID, id)
 	case action == "duplicate" && r.Method == http.MethodPost:
@@ -3462,6 +3487,17 @@ func apiExportHandler(w http.ResponseWriter, r *http.Request) {
 			b.HasPassword, b.CredentialID = false, nil // credentials stay in the vault
 			conns[i].BMC = &b
 		}
+		// The sudo settings travel with the connection; the specific password only
+		// when the export carries secrets and the connection is not JIT-locked.
+		if s, serr := loadSudoConfig(conns[i].ID); serr == nil {
+			sx := connectionSudoExport{Enabled: s.Enabled, Mode: s.Mode, Facilities: s.Facilities, OSHint: s.OSHint}
+			if s.Mode == "specific" && withSecrets && !locked[conns[i].ID] && userMaySudo(userID) {
+				sx.Password = decryptValue(s.PasswordEnc)
+			}
+			conns[i].Sudo = &sx
+		} else if serr != nil && !errors.Is(serr, sql.ErrNoRows) {
+			err = serr
+		}
 	}
 	tunnels, terr := readTunnelDefs("user_id=?", userID)
 	snippets, serr := readSnippets("user_id=?", userID)
@@ -3534,6 +3570,8 @@ func apiImportHandler(w http.ResponseWriter, r *http.Request) {
 	// Proxies first (by name: an existing one of the same name is used), so connections can link to them.
 	proxiesImported, notStored := importProxies(r, userID, payload.Proxies, false, nil)
 	allowServerKeys := serverKeysAllowed(userID)
+	importMaySudo := userMaySudo(userID)
+	var sudoImported []int // bound to their destinations after the commit
 	// What asks the database comes before the transaction, which holds a connection.
 	reroutes, err := foldersRerouted(userID, payload.Folders, order)
 	if err != nil {
@@ -3680,6 +3718,31 @@ func apiImportHandler(w http.ResponseWriter, r *http.Request) {
 				exec(`UPDATE connections SET bmc=? WHERE id=?`, string(jsonMarshal(b)), nid)
 			}
 		}
+		// Sudo settings only for an importer who may use sudo; the specific password
+		// is re-encrypted. An invalid or password-less setting is not stored.
+		if c.Sudo != nil && importMaySudo {
+			mode := strings.TrimSpace(c.Sudo.Mode)
+			osHint := strings.TrimSpace(c.Sudo.OSHint)
+			facilities := normalizeSudoFacilities(c.Sudo.Facilities)
+			if validSudoMode(mode) && validSudoOSHint(osHint) && (!c.Sudo.Enabled || facilities != "") {
+				s := &connectionSudo{ConnID: int(nid), Enabled: c.Sudo.Enabled, Mode: mode, Facilities: facilities, OSHint: osHint}
+				if !s.Enabled {
+					s.Mode, s.Facilities, s.PasswordEnc = "", "", ""
+				} else if s.Mode == "specific" {
+					if pw := strings.TrimSpace(c.Sudo.Password); pw != "" {
+						s.PasswordEnc = encryptValue(pw)
+					}
+					// an export without secrets carries no password: nothing to enable
+					s.Enabled = s.PasswordEnc != ""
+				}
+				if err := saveSudoConfig(tx, s); err != nil && failed == nil {
+					failed = err
+				}
+				if s.Enabled && sudoStoresPassword(s.Mode) {
+					sudoImported = append(sudoImported, int(nid))
+				}
+			}
+		}
 		if oldJump > 0 {
 			jumps = append(jumps, jumpLink{int(nid), oldJump})
 		} else if oldJump < 0 {
@@ -3769,6 +3832,10 @@ func apiImportHandler(w http.ResponseWriter, r *http.Request) {
 			noProxy++
 		}
 	}
+	for _, id := range sudoImported {
+		sudoBind(id) // the routes are complete now
+	}
+	sudoRecheck(r, userID, userID) // an import can fill a folder's jump host or proxy
 	// Snippets are added after the commit, so their folder/connection checks see the new rows.
 	oldFolders := map[int]int{}
 	for _, f := range payload.Folders {

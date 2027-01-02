@@ -1,3 +1,27 @@
+## [Unreleased]
+
+### Added
+
+- **Sudo access.** An administrator can give an account the *sudo access* permission (administrators always have it). The owner of an SSH connection can then fill in a **Sudo** box on it:
+  - **Sudo password:** the connection's login password, a specific password (encrypted, never sent to the browser), *passwordless* (`sudo -n`), or *Prompt*: nothing is stored, the file manager asks, and the request is cancelled after 60 seconds.
+  - **Facilities that may use sudo:** AI assistant commands, a terminal hint when a command needs root, the SSH CA helper, Git installations, service restarts after a Git deploy, and monitoring, log and dependency-chain reads. The file manager uses the stored password whenever sudo is enabled.
+  - **Operating system family** for the terminal hint, including the localized "a password is required" message of `sudo`.
+- Administrators can switch stored sudo passwords off (Settings → Connections).
+- Help article *Sudo access* in English and Croatian.
+
+### Security
+
+- The stored password is used only for the **owner** of the connection, never through a share. Just-in-time access applies at the time of use.
+- It is removed when the host, port, login, jump host or proxy of the connection changes.
+- It is never typed into a terminal.
+- `sudo` checks it on its own before use. A refused password is not tried again until the settings are saved or the login password changes, so it does not lock the account.
+- Root is used narrowly: in an AI command only what is behind `sudo`, and only after a person approved it (the approval card says so); in reading scripts only for a file or journal the login user cannot read.
+- The audit log records changes, uses, refusals and removals, without the password.
+
+### Database
+
+- New table `connection_sudo` (one row per connection, removed with the connection), new column `users.sudo_access` and new setting `sudo_enabled`. Additive only; the previous version still starts on the new database.
+
 ## [14.63.8] - 2027-01-02
 
 v14.63.7 has a tag but no download: its release notes were longer than GitHub accepts. This version brings everything of v14.63.7, without another change to WRM.
